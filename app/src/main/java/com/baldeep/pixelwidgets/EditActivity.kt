@@ -35,6 +35,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -63,6 +65,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -91,9 +94,9 @@ class EditActivity : ComponentActivity() {
             AppTheme {
                 Surface(Modifier.fillMaxSize()) {
                     var style by remember { mutableStateOf(Styles.load(this@EditActivity, kind, id)) }
-                    val real = Health.saved(this@EditActivity)
+                    val real = Health.saved(this@EditActivity)?.takeIf { !it.isEmpty }
                     Editor(
-                        kind, style, real ?: FitData.sample, w, h, placed = id != 0, sample = real == null,
+                        kind, style, real ?: FitData.sample, w, h, placed = id != 0, sample = real == null, onBack = { finish() },
                         onChange = {
                             style = it
                             Styles.save(this@EditActivity, kind, id, it)
@@ -136,7 +139,7 @@ fun WidgetPreview(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, 
                 update = { box ->
                     box.tag = minute // read here, so that the clock is drawn anew with it
                     val views = if (kind == Kind.CLOCK) ClockViews.build(box.context, style, w, h)
-                    else FitViews.build(box.context, style, data, true, w, h)
+                    else FitViews.build(box.context, style, data, null, w, h)
                     box.removeAllViews()
                     box.addView(views.apply(box.context, box))
                 },
@@ -158,7 +161,7 @@ fun SampleNote() = Text(
 @Composable
 fun Editor(
     kind: Kind, s: Style, data: FitData?, w: Float, h: Float, placed: Boolean,
-    startTab: Int = 0, onChange: (Style) -> Unit, onDone: () -> Unit, sample: Boolean = false,
+    startTab: Int = 0, onChange: (Style) -> Unit, onDone: () -> Unit, sample: Boolean = false, onBack: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var ground by rememberSaveable { mutableIntStateOf(0) }
@@ -173,8 +176,9 @@ fun Editor(
         }
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (kind == Kind.CLOCK) "Big clock" else "Fitbit today", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back") }
+            Text(if (kind == Kind.CLOCK) "Big clock" else "Fitbit today", Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
             Button(onClick = onDone) { Text(if (placed) "Done" else "Add to Home screen") }
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

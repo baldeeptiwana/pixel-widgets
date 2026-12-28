@@ -15,7 +15,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Draws the Fitbit widget. All sizes are in dp. The settings preview and the Home screen use this same drawing. */
-class FitRenderer(private val ctx: Context, private val s: Style, private val data: FitData?, private val connected: Boolean) {
+class FitRenderer(private val ctx: Context, private val s: Style, private val data: FitData?, private val problem: String?) {
     private val pal = fitPalette(ctx, s)
     private val density = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -31,7 +31,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         c = Canvas(bmp)
         c.scale(density, density)
         when {
-            !connected -> note(RectF(0f, 0f, w, h), "Tap to connect Health Connect")
+            problem != null -> note(RectF(0f, 0f, w, h), problem)
             h >= TALL -> twoCards(w, h)
             else -> oneCard(w, h)
         }

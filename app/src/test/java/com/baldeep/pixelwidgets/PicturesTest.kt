@@ -62,6 +62,35 @@ class PicturesTest {
         } } }
     }
 
+    @Test
+    fun onlyDashesCountAsEmpty() {
+        val none = FitData(day.day, week = List(7) { 0L })
+        assertEquals(true, none.isEmpty)
+        assertEquals(true, FitData.fromJson(none.toJson())!!.isEmpty)
+        assertEquals(false, none.copy(resting = 58).isEmpty)
+        assertEquals(false, day.isEmpty)
+    }
+
+    /** What the phone showed: access was fine, but Google Health had written nothing. */
+    @Test
+    fun noNumbers() = captureRoboImage("build/pictures/fit-problem.png") {
+        val none = FitData(day.day, week = List(7) { 0L })
+        AppTheme { Surface { Column {
+            listOf(96f, 195f).forEach { h ->
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val style = Style.fit.copy(scheme = Scheme.CUSTOM, customColor = 0xFF353004.toInt())
+                val picture = FitRenderer(ctx, style, none, "Google Health isn't sharing. Tap to fix").draw(374f, h)
+                androidx.compose.ui.viewinterop.AndroidView({ android.widget.ImageView(it).apply { setImageBitmap(picture) } }, Modifier.padding(8.dp))
+            }
+            HomeContent(Health.permissions, none, emptyList(), {}, {}, Sharing.OFF, listOf("this phone's own counter"))
+        } } }
+    }
+
+    @Test
+    fun nothingYet() = captureRoboImage("build/pictures/fit-nothing-yet.png") {
+        AppTheme { Surface { HomeContent(Health.permissions, FitData(day.day, week = List(7) { 0L }), emptyList(), {}, {}, Sharing.ON) } }
+    }
+
     private fun colors(name: String) = captureRoboImage("build/pictures/$name.png") {
         val olive = Style.fit.copy(scheme = Scheme.CUSTOM, customColor = 0xFF353004.toInt())
         AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

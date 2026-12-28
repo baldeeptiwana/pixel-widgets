@@ -1,6 +1,7 @@
 package com.baldeep.pixelwidgets
 
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.aggregate.AggregateMetric
 import androidx.health.connect.client.permission.HealthPermission
@@ -44,6 +45,10 @@ data class FitData(
     /** When the newest reading was taken, which tells how old the Fitbit's last sync is. Null if there is none. */
     val asOf: Long? = null,
 ) {
+    /** Health Connect answered, but had nothing from Google Health. */
+    val isEmpty get() = steps == null && meters == null && totalKcal == null && floors == null && bpm == null &&
+        sleepMinutes == null && resting == null && week.all { it == 0L }
+
     fun toJson(): String = JSONObject().apply {
         put("day", day.toString())
         steps?.let { put("steps", it) }
@@ -76,11 +81,14 @@ data class FitData(
     }
 }
 
+/** Whether Google Health may write to Health Connect. */
+enum class Sharing { ON, OFF, NO_APP }
+
 object Health {
     const val GOOGLE_HEALTH = "com.fitbit.FitbitMobile"
 
-    /** Only what Google Health wrote. Without this, Health Connect adds steps that the phone itself counted. */
-    private val fitbit = setOf(DataOrigin(GOOGLE_HEALTH))
+    /** Without a filter, Health Connect adds steps that the phone itself counted. */
+    private val googleHealth = setOf(DataOrigin(GOOGLE_HEALTH))
 
     val permissions: Set<String> = setOf(
         HealthPermission.getReadPermission(StepsRecord::class),
@@ -99,6 +107,75 @@ object Health {
     /** The last numbers read, if they are of today. */
     fun saved(ctx: Context): FitData? =
         prefs(ctx).getString("data", null)?.let(FitData::fromJson)?.takeIf { it.day == LocalDate.now() }
+
+    /** Google Health's own access: this app can only read what that app may write. */
+    fun sharing(ctx: Context): Sharing {
+        val pm = ctx.packageManager
+        try {
+            pm.getPackageInfo(GOOGLE_HEALTH, 0)
+        } catch (e: PackageManager.NameNotFoundException) {
+            return Sharing.NO_APP
+        }
+        val any = listOf("STEPS", "HEART_RATE", "SLEEP", "DISTANCE")
+            .any { pm.checkPermission("android.permission.health.WRITE_$it", GOOGLE_HEALTH) == PackageManager.PERMISSION_GRANTED }
+        return if (any) Sharing.ON else Sharing.OFF
+    }
+
+    /** Why the widget has no numbers at all, in a few words. Null if it has some, or if they are only on their way. */
+    fun problem(ctx: Context): String? {
+        if (!connected(ctx)) return "Tap to connect Health Connect"
+        val data = saved(ctx)
+        if (data != null && !data.isEmpty) return null
+        return when {
+            sharing(ctx) == Sharing.NO_APP -> "Google Health isn't installed"
+            sharing(ctx) == Sharing.OFF -> "Google Health isn't sharing. Tap to fix"
+            data != null -> "Nothing from Google Health yet. Tap for help"
+            ctx.checkSelfPermission(HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND) != PackageManager.PERMISSION_GRANTED ->
+                "Background access is off. Tap to fix"
+            else -> null
+        }
+    }
+
+    /** Apps whose steps are in Health Connect, when Google Health's are not. */
+    fun others(ctx: Context): List<String> =
+        prefs(ctx).getString("others", null)?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
+
+    /** What Health Connect said when the last read failed. Null if it worked. */
+    fun failure(ctx: Context): String? = prefs(ctx).getString("failure", null)
+
+    private fun sourceName(ctx: Context, source: String): String = when {
+        source == "android" || source.startsWith("com.android.healthconnect.phone") -> "this phone's own counter"
+        source.startsWith("com.android.healthconnect.") -> "a connected device"
+        else -> try {
+            val pm = ctx.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(source, 0)).toString() + " ($source)"
+        } catch (e: PackageManager.NameNotFoundException) {
+            source
+        }
+    }
+
+    /** Who else wrote a heartbeat or a night's sleep of late: something worn, which a phone's own step counter is not. */
+    private suspend fun wornSources(client: HealthConnectClient, ok: Set<String>): Set<DataOrigin> {
+        val lately = TimeRangeFilter.between(Instant.now().minus(24, ChronoUnit.HOURS), Instant.now())
+        val out = mutableSetOf<DataOrigin>()
+        if (HealthPermission.getReadPermission(HeartRateRecord::class) in ok) {
+            out += client.readRecords(ReadRecordsRequest(HeartRateRecord::class, lately, ascendingOrder = false, pageSize = 1)).records.map { it.metadata.dataOrigin }
+        }
+        if (out.isEmpty() && HealthPermission.getReadPermission(SleepSessionRecord::class) in ok) {
+            out += client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, lately, ascendingOrder = false, pageSize = 1)).records.map { it.metadata.dataOrigin }
+        }
+        return out
+    }
+
+    private suspend fun findOthers(ctx: Context, client: HealthConnectClient): List<String> = try {
+        val now = LocalDateTime.now()
+        client.aggregate(AggregateRequest(setOf(StepsRecord.COUNT_TOTAL), TimeRangeFilter.between(now.minusDays(7), now)))
+            .dataOrigins.map { sourceName(ctx, it.packageName) }.distinct()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
+    }
 
     fun connected(ctx: Context) = prefs(ctx).getBoolean("connected", false)
 
@@ -119,13 +196,20 @@ object Health {
         prefs(ctx).edit().putBoolean("connected", stepsOk).apply()
         if (!stepsOk) return false
         return try {
-            val data = read(HealthConnectClient.getOrCreate(ctx), ok)
-            prefs(ctx).edit().putString("data", data.toJson()).apply()
+            val client = HealthConnectClient.getOrCreate(ctx)
+            var data = read(client, ok, googleHealth)
+            if (data.isEmpty) {
+                val worn = wornSources(client, ok)
+                if (worn.isNotEmpty()) data = read(client, ok, worn)
+            }
+            val others = if (data.isEmpty) findOthers(ctx, client) else emptyList()
+            prefs(ctx).edit().putString("data", data.toJson()).putString("others", others.joinToString("\n")).remove("failure").apply()
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Health Connect refuses reads at times (rate limit, no background access).
+            prefs(ctx).edit().putString("failure", e.message ?: e.javaClass.simpleName).apply()
             false
         }
     }
@@ -139,7 +223,7 @@ object Health {
         return Duration.between(s.startTime, s.endTime).toMinutes() - out
     }
 
-    private suspend fun read(client: HealthConnectClient, ok: Set<String>): FitData {
+    private suspend fun read(client: HealthConnectClient, ok: Set<String>, from: Set<DataOrigin>): FitData {
         val today = LocalDate.now()
         val start = today.atStartOfDay()
         val now = LocalDateTime.now()
@@ -149,14 +233,14 @@ object Health {
         if (HealthPermission.getReadPermission(FloorsClimbedRecord::class) in ok) metrics += FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL
         if (HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in ok) metrics += ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL
         if (HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in ok) metrics += TotalCaloriesBurnedRecord.ENERGY_TOTAL
-        val sum = client.aggregate(AggregateRequest(metrics, TimeRangeFilter.between(start, now), fitbit))
+        val sum = client.aggregate(AggregateRequest(metrics, TimeRangeFilter.between(start, now), from))
 
         val days = client.aggregateGroupByPeriod(
             AggregateGroupByPeriodRequest(
                 setOf(StepsRecord.COUNT_TOTAL),
                 TimeRangeFilter.between(start.minusDays(6), now),
                 Period.ofDays(1),
-                fitbit,
+                from,
             )
         ).associate { it.startTime.toLocalDate() to (it.result[StepsRecord.COUNT_TOTAL] ?: 0L) }
 
@@ -165,7 +249,7 @@ object Health {
                 ReadRecordsRequest(
                     HeartRateRecord::class,
                     TimeRangeFilter.between(Instant.now().minus(12, ChronoUnit.HOURS), Instant.now()),
-                    dataOriginFilter = fitbit,
+                    dataOriginFilter = from,
                     ascendingOrder = false,
                     pageSize = 1,
                 )
@@ -177,7 +261,7 @@ object Health {
                 ReadRecordsRequest(
                     RestingHeartRateRecord::class,
                     TimeRangeFilter.between(start.minusDays(1), now),
-                    dataOriginFilter = fitbit,
+                    dataOriginFilter = from,
                     ascendingOrder = false,
                     pageSize = 1,
                 )
@@ -186,7 +270,7 @@ object Health {
 
         // Last night: the longest sleep that ended today
         val sleep = if (HealthPermission.getReadPermission(SleepSessionRecord::class) in ok) {
-            client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, TimeRangeFilter.between(start.minusHours(12), now), fitbit))
+            client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, TimeRangeFilter.between(start.minusHours(12), now), from))
                 .records
                 .filter { it.endTime.atZone(ZoneId.systemDefault()).toLocalDate() == today }
                 .maxOfOrNull(::minutesAsleep)
@@ -197,7 +281,7 @@ object Health {
             ReadRecordsRequest(
                 StepsRecord::class,
                 TimeRangeFilter.between(start, now),
-                dataOriginFilter = fitbit,
+                dataOriginFilter = from,
                 ascendingOrder = false,
                 pageSize = 1,
             )

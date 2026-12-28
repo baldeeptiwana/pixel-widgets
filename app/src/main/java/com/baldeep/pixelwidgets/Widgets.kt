@@ -125,12 +125,12 @@ object ClockViews {
 }
 
 object FitViews {
-    fun build(ctx: Context, s: Style, data: FitData?, connected: Boolean, w: Float, h: Float): RemoteViews {
+    fun build(ctx: Context, s: Style, data: FitData?, problem: String?, w: Float, h: Float): RemoteViews {
         val root = RemoteViews(ctx.packageName, if (h >= FitRenderer.TALL) R.layout.fit_root_tall else R.layout.fit_root)
-        root.setImageViewBitmap(R.id.img, FitRenderer(ctx, s, data, connected).draw(w, h))
-        root.setContentDescription(R.id.img, if (connected) FitRenderer.describe(s, data) else "Connect Health Connect")
-        root.setOnClickPendingIntent(R.id.tap_steps, Tap.intent(ctx, if (connected) s.tapSteps else Tap.SETTINGS))
-        val rest = Tap.intent(ctx, if (connected) s.tapRest else Tap.SETTINGS)
+        root.setImageViewBitmap(R.id.img, FitRenderer(ctx, s, data, problem).draw(w, h))
+        root.setContentDescription(R.id.img, problem ?: FitRenderer.describe(s, data))
+        root.setOnClickPendingIntent(R.id.tap_steps, Tap.intent(ctx, if (problem == null) s.tapSteps else Tap.SETTINGS))
+        val rest = Tap.intent(ctx, if (problem == null) s.tapRest else Tap.SETTINGS)
         root.setOnClickPendingIntent(R.id.tap_rest, rest)
         if (h >= FitRenderer.TALL) root.setOnClickPendingIntent(R.id.tap_rest2, rest)
         return root
@@ -162,7 +162,7 @@ object Widgets {
         val (w, h) = size(ctx, id)
         val s = Styles.load(ctx, kind, id)
         val views = if (kind == Kind.CLOCK) ClockViews.build(ctx, s, w, h)
-        else FitViews.build(ctx, s, Health.saved(ctx), Health.connected(ctx), w, h)
+        else FitViews.build(ctx, s, Health.saved(ctx), Health.problem(ctx), w, h)
         AppWidgetManager.getInstance(ctx).updateAppWidget(id, views)
         if (kind == Kind.CLOCK) Ticker.drawnWhole(ctx, id)
     }

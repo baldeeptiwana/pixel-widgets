@@ -102,6 +102,9 @@ private fun Home() {
             } else ask.launch(Health.permissions)
         },
         onAsk = { ask.launch(Health.permissions) },
+        sharing = remember(visit) { Health.sharing(ctx) },
+        others = remember(visit) { Health.others(ctx) },
+        failure = remember(visit) { Health.failure(ctx) },
     )
 }
 
@@ -112,6 +115,9 @@ fun HomeContent(
     placed: List<Pair<Kind, Int>>,
     onConnect: () -> Unit,
     onAsk: () -> Unit,
+    sharing: Sharing = Sharing.ON,
+    others: List<String> = emptyList(),
+    failure: String? = null,
 ) {
     val ctx = LocalContext.current
     Column(
@@ -120,9 +126,11 @@ fun HomeContent(
     ) {
         Text("Pixel Widgets", style = MaterialTheme.typography.headlineLarge)
         HealthCard(granted, data, onConnect, onAsk)
+        if (!granted.isNullOrEmpty() && (data == null || data.isEmpty)) NoNumbersCard(sharing, data != null, others, failure, onConnect)
         Text("Make a new widget", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
-        KindCard("Big clock", Kind.CLOCK, data)
-        KindCard("Fitbit today", Kind.FIT, data)
+        val real = data?.takeIf { !it.isEmpty }
+        KindCard("Big clock", Kind.CLOCK, real)
+        KindCard("Fitbit today", Kind.FIT, real)
         if (placed.isNotEmpty()) {
             Text("On your Home screen", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
             placed.forEach { (kind, id) ->
@@ -174,11 +182,47 @@ private fun HealthCard(granted: Set<String>?, data: FitData?, onConnect: () -> U
                     Text("Health Connect is on", style = MaterialTheme.typography.titleMedium)
                     val steps = data?.steps
                     Text(
-                        if (steps == null || steps == 0L) "No steps yet today. If your Fitbit shows some, turn on Health Connect sync in Google Health."
+                        if (data == null || data.isEmpty) "This app is allowed to read your numbers."
+                        else if (steps == null) "No steps yet today."
                         else "%,d steps read today. Numbers refresh every 15 minutes or so, or when you tap the widget.".format(steps),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
+            }
+        }
+    }
+}
+
+/** Says which link of the chain from the Fitbit to the widget is broken. */
+@Composable
+private fun NoNumbersCard(sharing: Sharing, answered: Boolean, others: List<String>, failure: String?, onConnect: () -> Unit) {
+    val ctx = LocalContext.current
+    val how = "1. In Google Health, open Connections, then Partner apps.\n" +
+        "2. Tap \"Sync your favorite health apps\", then Set up.\n" +
+        "3. Allow every kind of data, and background access.\n" +
+        "4. Pull down on the Today tab, then come back here."
+    val (title, words) = when {
+        sharing == Sharing.NO_APP -> "Google Health isn't on this phone" to "The Fitbit numbers come from that app. Install it and sign in."
+        sharing == Sharing.OFF -> "Google Health isn't sharing your numbers" to how
+        failure != null && !answered -> "Health Connect didn't answer" to "It said: $failure"
+        !answered -> return
+        else -> "Nothing from Google Health yet today" to
+            "It is allowed to write to Health Connect, but nothing has arrived. Pull down on its Today tab, wait a minute, then come back here."
+    }
+    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(words, style = MaterialTheme.typography.bodyMedium)
+            if (answered) Text(
+                if (others.isEmpty()) "Health Connect has no steps from any app this week."
+                else "This week, Health Connect has steps only from: ${others.joinToString()}.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ctx.packageManager.getLaunchIntentForPackage(Health.GOOGLE_HEALTH)?.let { open ->
+                    Button(onClick = { ctx.startActivity(open) }) { Text("Open Google Health") }
+                }
+                FilledTonalButton(onClick = onConnect) { Text("Health Connect") }
             }
         }
     }
