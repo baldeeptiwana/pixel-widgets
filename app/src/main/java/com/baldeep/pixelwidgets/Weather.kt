@@ -12,10 +12,18 @@ import java.net.URLEncoder
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.exp
 
 /** A place on the clock. With no coordinates it has a time, but no weather. */
-data class City(val name: String, val zone: String, val lat: Double?, val lon: Double?, val area: String = "")
+data class City(val name: String, val zone: String, val lat: Double?, val lon: Double?, val area: String = "") {
+    /** The city's name, where a clock saved before version 3 of [Style] may hold one that the person typed. */
+    fun ownName(): String = when {
+        lat != null && lon != null -> Weather.known.firstOrNull { abs(it.lat!! - lat) < 0.02 && abs(it.lon!! - lon) < 0.02 }?.name ?: name
+        zone.isEmpty() -> "Here"
+        else -> zone.substringAfterLast('/').replace('_', ' ')
+    }
+}
 
 /** The weather at one time. [high] and [low] are those of the city's whole day, [rain] is a chance in percent. */
 data class Reading(

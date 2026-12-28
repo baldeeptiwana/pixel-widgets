@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -98,6 +100,7 @@ class EditActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     // A draft, kept when the phone is turned. The Home screen gets it only with Done or Save.
                     var style by rememberSaveable(stateSaver = draft(kind)) { mutableStateOf(Styles.load(this@EditActivity, kind, id)) }
+                    val history = rememberSaveable(saver = History.saver(kind)) { History() }
                     var leaving by rememberSaveable { mutableStateOf(false) }
                     // The arrow leads to the app's first screen, the phone's own back to where the person came from
                     var byArrow by rememberSaveable { mutableStateOf(false) }
@@ -117,7 +120,8 @@ class EditActivity : ComponentActivity() {
                     val real = Health.saved(this@EditActivity)?.takeIf { !it.isEmpty }
                     Editor(
                         kind, style, real ?: FitData.sample, w, h, placed = id != 0, sample = real == null, onBack = { leave(true) },
-                        onChange = { style = it },
+                        onChange = { history.changed(style, it); style = it },
+                        onUndo = if (history.isEmpty) null else ({ style = history.undo(style) }),
                         onDone = {
                             save()
                             if (id == 0) addToHome(this@EditActivity, kind)
@@ -199,6 +203,8 @@ fun SampleNote() = Text(
 fun Editor(
     kind: Kind, s: Style, data: FitData?, w: Float, h: Float, placed: Boolean,
     startTab: Int = 0, onChange: (Style) -> Unit, onDone: () -> Unit, sample: Boolean = false, onBack: () -> Unit = {},
+    /** Null when there is nothing to undo. */
+    onUndo: (() -> Unit)? = null,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var ground by rememberSaveable { mutableIntStateOf(0) }
@@ -221,9 +227,15 @@ fun Editor(
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             key(fetched) { WidgetPreview(kind, s, data, w, if (tall) 190f else h, ground) }
             if (kind == Kind.FIT && sample) SampleNote()
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Bright", "Dark", "Pale").forEachIndexed { i, n -> FilterChip(ground == i, { ground = i }, { Text(n) }) }
-                if (!placed) FilterChip(tall, { tall = !tall }, { Text("Two rows high") })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Bright", "Dark", "Pale").forEachIndexed { i, n -> FilterChip(ground == i, { ground = i }, { Text(n) }) }
+                    if (!placed) FilterChip(tall, { tall = !tall }, { Text("Two rows high") })
+                }
+                FilledTonalButton(onClick = { onUndo?.invoke() }, Modifier.padding(start = 8.dp), enabled = onUndo != null) {
+                    Icon(painterResource(R.drawable.ic_undo), null, Modifier.size(18.dp))
+                    Text("Undo", Modifier.padding(start = 6.dp))
+                }
             }
         }
         PrimaryTabRow(selectedTabIndex = tab) {
@@ -304,8 +316,8 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
 @Composable
 private fun Clocks(s: Style, set: (Style) -> Unit) {
     Group("Layout") { Chips(ClockLayout.entries, { it.label }, { s.layout == it }) { set(s.copy(layout = it)) } }
-    PlaceRow("First clock", s.name1, s.city1) { set(s.copy(name1 = it.name, zone1 = it.zone, lat1 = it.lat, lon1 = it.lon)) }
-    if (s.layout != ClockLayout.SOLO) PlaceRow("Second clock", s.name2, s.city2) { set(s.copy(name2 = it.name, zone2 = it.zone, lat2 = it.lat, lon2 = it.lon)) }
+    PlaceRow("First clock", s.name1) { set(s.copy(name1 = it.name, zone1 = it.zone, lat1 = it.lat, lon1 = it.lon)) }
+    if (s.layout != ClockLayout.SOLO) PlaceRow("Second clock", s.name2) { set(s.copy(name2 = it.name, zone2 = it.zone, lat2 = it.lat, lon2 = it.lon)) }
     Group("Hours") { Chips(listOf(0, 12, 24), { if (it == 0) "Like the phone" else "$it-hour" }, { s.hours == it }) { set(s.copy(hours = it)) } }
     Toggle("City names", null, s.showNames) { set(s.copy(showNames = it)) }
     Toggle("Day and date", null, s.showDate) { set(s.copy(showDate = it)) }
@@ -597,11 +609,13 @@ private fun ColorDialog(start: Int, close: () -> Unit, done: (Int) -> Unit) {
 }
 
 @Composable
-private fun PlaceRow(title: String, name: String, city: City, set: (City) -> Unit) {
+private fun PlaceRow(title: String, name: String, set: (City) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     Group(title) {
-        OutlinedTextField(name, { set(city.copy(name = it.take(24))) }, Modifier.fillMaxWidth(), label = { Text("Name on the widget") }, singleLine = true)
-        FilledTonalButton(onClick = { picking = true }) { Text("Change the city") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            FilledTonalButton(onClick = { picking = true }) { Text("Change the city") }
+        }
     }
     if (picking) CityDialog({ picking = false }) { set(it); picking = false }
 }
@@ -643,6 +657,7 @@ private fun CityLine(name: String, area: String, pick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WeatherTab(s: Style, set: (Style) -> Unit) {
     if (s.scheme != Scheme.SKY) {
@@ -655,6 +670,7 @@ private fun WeatherTab(s: Style, set: (Style) -> Unit) {
         Chips(Tone.entries, { it.label }, { s.tone == it }) { set(s.copy(tone = it)) }
         Text("Weather: yellow by day, black by night, blue in the rain. Wallpaper: your phone's own colors.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    Toggle("Sunrise and sunset bar", "The day from midnight to midnight. The colored part is daylight, and the ring is the time now.", s.dayBar) { set(s.copy(dayBar = it)) }
     Toggle("Weather", "From Open-Meteo.com, about every 30 minutes. Off: only day and night.", s.weather) { set(s.copy(weather = it)) }
     if (s.weather) {
         Group("Temperature") {
@@ -666,13 +682,17 @@ private fun WeatherTab(s: Style, set: (Style) -> Unit) {
             Chips(listOf(true, false), { if (it) "Fahrenheit" else "Celsius" }, { s.fahrenheit == it }) { set(s.copy(fahrenheit = it)) }
         }
         Toggle("Weather in words", "Such as Partly cloudy", s.words) { set(s.copy(words = it)) }
-        Group("Extra detail") {
-            Chips(Detail.entries, { it.label }, { s.detail == it }) { set(s.copy(detail = it)) }
+        Group("Extra details") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Detail.entries.forEach { one ->
+                    FilterChip(one in s.details, { set(s.copy(details = Detail.entries.filter { (it in s.details) != (it == one) })) }, { Text(one.label) })
+                }
+            }
+            Text("Pick as many as you like. The clock shows those that fit. Make the widget higher for more.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Toggle("Weather picture", "A small one. It takes the place of the large sun and moon.", s.drawing) { set(s.copy(drawing = it)) }
+        Toggle("Weather picture", "A small cloud, rain or snow. A clear sky has the large sun or moon instead.", s.drawing) { set(s.copy(drawing = it)) }
     }
-    Toggle("Sky in the background", "Stars, rain, snow, clouds and wind", s.effects) { set(s.copy(effects = it)) }
+    Toggle("Sky in the background", "Sun, moon, stars, rain, snow, clouds and wind", s.effects) { set(s.copy(effects = it)) }
     if (s.effects) Toggle("Make it move", "Only while you see the Home screen", s.moving) { set(s.copy(moving = it)) }
-    Toggle("Sunrise and sunset", "With a bar of the day, when the widget is high enough", s.sunTimes) { set(s.copy(sunTimes = it)) }
     Toggle("Time difference", null, s.difference) { set(s.copy(difference = it)) }
 }

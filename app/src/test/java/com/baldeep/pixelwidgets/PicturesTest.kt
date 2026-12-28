@@ -131,7 +131,7 @@ class PicturesTest {
     fun allSettingsComeBack() {
         val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val fit = Style.fit.copy(goal = 7500, scale = 84, cardOpacity = 40, corner = 12, stats = listOf(Stat.SLEEP), blockColors = mapOf(Block.STEPS to 0xFF123456.toInt()), miles = false)
-        val clock = Style.clock.copy(layout = ClockLayout.STACK, name2 = "Home", hours = 24, tempSize = 40, weather = false, scale = 70)
+        val clock = Style.clock.copy(layout = ClockLayout.STACK, name2 = "Mumbai", hours = 24, tempSize = 40, weather = false, scale = 70)
         Setups.save(ctx, Kind.FIT, "Mine", fit)
         Setups.save(ctx, Kind.CLOCK, "Mine", clock)
         assertEquals(listOf(fit), Setups.all(ctx, Kind.FIT).map { it.style })
@@ -223,7 +223,7 @@ class PicturesTest {
         val s = Style.clock.withSky()
         val shots = listOf(
             listOf(Triple(s, 0 to 0, 92f), Triple(s.copy(words = true, drawing = true), 2 to 61, 92f), Triple(s.copy(font = WidgetFont.ANTON, difference = true), 65 to 75, 92f),
-                Triple(s.copy(drawing = true, tempPlace = Place.BOTTOM_LEFT, tempSize = 40, words = true, sunTimes = true, difference = true), 95 to 3, 190f),
+                Triple(s.copy(drawing = true, tempPlace = Place.BOTTOM_LEFT, tempSize = 40, words = true, difference = true), 95 to 3, 190f),
                 Triple(s.copy(cardOpacity = 0, shadow = true, layout = ClockLayout.BIG), 1 to 0, 92f), Triple(s.copy(layout = ClockLayout.SOLO, font = WidgetFont.SERIF, words = true), 45 to 0, 92f)),
             listOf(Triple(s.copy(tempPlace = Place.BOTTOM_RIGHT, drawing = true, tempSize = 40), 0 to 71, 300f), Triple(s.copy(layout = ClockLayout.STACK, tempPlace = Place.UNDER), 63 to 0, 190f),
                 Triple(s.copy(hours = 24, weather = false), 0 to 0, 60f)),
@@ -268,7 +268,7 @@ class PicturesTest {
 
     @Test
     fun editorWeather() = under(2, 0) {
-        captureRoboImage("build/pictures/editor-weather.png") { AppTheme { Surface { Editor(Kind.CLOCK, Style.clock.withSky(), day, 360f, 92f, true, 2, {}, {}) } } }
+        captureRoboImage("build/pictures/editor-weather.png") { AppTheme { Surface { Editor(Kind.CLOCK, Style.clock.withSky(), day, 360f, 92f, true, 2, {}, {}, onUndo = {}) } } }
     }
 
     /** The case from the phone: Fredoka, medium, 84%, on a 374 x 96 widget. */
@@ -314,11 +314,11 @@ class PicturesTest {
         val s = Style.clock.withSky().copy(font = WidgetFont.FREDOKA)
         Weather.sample = { Reading(if (it.name == "Patiala") 61 else 0, 21.6, 20.0, 22.4, 61.0, 20.0, 24.0, 11.0) }
         captureRoboImage("build/pictures/tones.png") { AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            WidgetPreview(Kind.CLOCK, s.copy(tone = Tone.DARK, detail = Detail.VPD), day, 374f, 96f)
-            WidgetPreview(Kind.CLOCK, s.copy(tone = Tone.LIGHT, detail = Detail.RANGE), day, 374f, 96f, 1)
-            WidgetPreview(Kind.CLOCK, s.copy(tone = Tone.WALLPAPER, detail = Detail.FEELS), day, 374f, 96f, 1)
-            WidgetPreview(Kind.CLOCK, s.copy(tempPlace = Place.BOTTOM_LEFT, tempSize = 40, words = true, detail = Detail.RAIN, sunTimes = true), day, 374f, 200f, 1)
-            WidgetPreview(Kind.CLOCK, s.copy(sunTimes = true, detail = Detail.HUMIDITY), day, 200f, 330f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(tone = Tone.DARK, details = listOf(Detail.VPD)), day, 374f, 96f)
+            WidgetPreview(Kind.CLOCK, s.copy(tone = Tone.LIGHT, details = listOf(Detail.RANGE)), day, 374f, 96f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(tone = Tone.WALLPAPER, details = listOf(Detail.FEELS)), day, 374f, 96f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(tempPlace = Place.BOTTOM_LEFT, tempSize = 40, words = true, details = listOf(Detail.RAIN)), day, 374f, 200f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(details = listOf(Detail.HUMIDITY)), day, 200f, 330f, 1)
             WidgetPreview(Kind.CLOCK, s.copy(cardOpacity = 0, shadow = true), day, 374f, 96f)
         } } } }
     }
@@ -329,9 +329,56 @@ class PicturesTest {
         val s = Style.clock.withSky().copy(fahrenheit = false, tempPlace = Place.BOTTOM_LEFT, tempSize = 40)
         captureRoboImage("build/pictures/world-clock.png") { AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             WidgetPreview(Kind.CLOCK, s, day, 374f, 203f, 1)
-            WidgetPreview(Kind.CLOCK, s.copy(sunTimes = true, difference = true), day, 374f, 203f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(difference = true), day, 374f, 203f, 1)
             WidgetPreview(Kind.CLOCK, s.copy(tempPlace = Place.TOP), day, 374f, 203f, 1)
         } } } }
+    }
+
+    @Test
+    fun severalDetails() {
+        val s = Style.clock.withSky().copy(details = Detail.entries, words = true)
+        Weather.sample = { Reading(if (it.name == "Patiala") 61 else 1, 21.6, 20.0, 22.4, 61.0, 20.0, 24.0, 11.0) }
+        captureRoboImage("build/pictures/details.png") { AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            WidgetPreview(Kind.CLOCK, s.copy(details = listOf(Detail.FEELS, Detail.HUMIDITY), words = false), day, 374f, 96f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(details = listOf(Detail.FEELS, Detail.RAIN), words = false, tempPlace = Place.BOTTOM_LEFT, tempSize = 40, corner = 48), day, 374f, 203f, 1)
+            WidgetPreview(Kind.CLOCK, s, day, 374f, 203f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(difference = true, tempPlace = Place.BOTTOM_LEFT, tempSize = 40), day, 374f, 203f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(), day, 374f, 270f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(drawing = true, details = emptyList(), words = false, corner = 48), day, 374f, 96f, 1)
+        } } } }
+        Weather.sample = null
+    }
+
+    @Test
+    fun oldClocksGetTheNewSettings() {
+        val old = Style.fromJson("""{"version":2,"name1":"Home","name2":"Mum","zone2":"Asia/Kolkata","lat2":30.33982,"lon2":76.38688,"detail":"WIND"}""", Style.clock)
+        assertEquals("Gainesville", old.name1)
+        assertEquals("Patiala", old.name2)
+        assertEquals(listOf(Detail.WIND), old.details)
+        assertEquals(true, old.dayBar)
+        assertEquals(emptyList<Detail>(), Style.fromJson("""{"detail":"NONE"}""", Style.clock).details)
+        val new = Style.clock.copy(name2 = "New Delhi", lat2 = 28.6358, lon2 = 77.2245, details = listOf(Detail.FEELS, Detail.VPD), dayBar = false)
+        assertEquals(new, Style.fromJson(new.toJson(), Style.clock))
+    }
+
+    @Test
+    fun undoTakesBackOneChangeAtATime() {
+        val h = History()
+        var s = Style.clock
+        var time = 0L
+        fun set(new: Style, wait: Long) { time += wait; h.changed(s, new, time); s = new }
+        val start = s
+        set(s.copy(font = WidgetFont.ANTON), 5000)
+        val before = s
+        for (n in 41..60) set(s.copy(tempSize = n), 30) // one pull on a slider
+        set(s.copy(shadow = !s.shadow), 100)
+        set(s.copy(shadow = !s.shadow), 100)
+        s = h.undo(s); assertEquals(before.copy(tempSize = 60, shadow = !before.shadow), s)
+        s = h.undo(s); assertEquals(before.copy(tempSize = 60), s)
+        s = h.undo(s); assertEquals(before, s)
+        s = h.undo(s); assertEquals(start, s)
+        assertEquals(true, h.isEmpty)
+        assertEquals(start, h.undo(s))
     }
 
     /** Android drops a widget whose pictures take more than one and a half screens. */
