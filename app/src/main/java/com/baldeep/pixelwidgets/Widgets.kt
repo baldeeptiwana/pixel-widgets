@@ -7,12 +7,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Rect
 import android.os.Bundle
 import android.text.format.DateFormat
-import android.util.TypedValue
 import android.widget.RemoteViews
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -24,128 +21,97 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
-import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 object ClockViews {
     fun build(ctx: Context, s: Style, w: Float, h: Float): RemoteViews {
         if (s.scheme == Scheme.SKY) return SkyClock(ctx, s, w, h).build()
-        val pal = palette(ctx, s)
         val root = RemoteViews(ctx.packageName, R.layout.clock_root)
-        root.setImageViewBitmap(R.id.bg, card(ctx, s, pal, w, h))
-        root.removeAllViews(R.id.row)
+        root.setImageViewBitmap(R.id.bg, card(ctx, s, w, h))
+        putTime(ctx, root, s, w, h)
+        root.setOnClickPendingIntent(android.R.id.background, Tap.intent(ctx, s.tapClock))
+        return root
+    }
+
+    /** The part that changes each minute. */
+    fun putTime(ctx: Context, root: RemoteViews, s: Style, w: Float, h: Float) {
+        root.setImageViewBitmap(R.id.time, if (s.scheme == Scheme.SKY) SkyClock(ctx, s, w, h).time() else time(ctx, s, w, h))
+        val now = System.currentTimeMillis()
+        val pen = if (s.hours == 24 || s.hours == 0 && DateFormat.is24HourFormat(ctx)) "HH:mm" else "h:mm a"
+        val cities = if (s.layout == ClockLayout.SOLO) listOf(s.city1) else listOf(s.city1, s.city2)
+        root.setContentDescription(R.id.time, cities.joinToString(", ") { it.name + " " + Pen.format(pen, Pen.local(it.zone, now)) })
+    }
+
+    private fun time(ctx: Context, s: Style, w: Float, h: Float): Bitmap {
+        val pen = Pen(ctx, s)
+        val pal = palette(ctx, s)
+        val out = pen.bitmap(w, h)
+        val c = pen.canvas(out)
+        val now = System.currentTimeMillis()
         val pad = if (s.cardOpacity == 0) 4f else 14f
-        root.setViewPadding(R.id.row, px(ctx, pad), px(ctx, 4f), px(ctx, pad), px(ctx, 4f))
         val inW = w - 2 * pad
-        val inH = h - 8f
-        val is24 = when (s.hours) { 12 -> false; 24 -> true; else -> DateFormat.is24HourFormat(ctx) }
-        val time = if (is24) "HH:mm" else "h:mm"
+        val inH = h - if (h < 70) 10f else 16f
+        val plain = min(s.weight, 1)
+        val soft = if (s.shadow) alpha(pal.ink, 0.94f) else pal.soft
+        val gap = 5f
 
-        fun piece(format: String, zone: String, size: Float, color: Int, weight: Int): RemoteViews {
-            val layouts = if (s.shadow) s.font.shadowLayouts else s.font.layouts
-            return RemoteViews(ctx.packageName, layouts[weight]).apply {
-                setCharSequence(R.id.tc, "setFormat12Hour", format)
-                setCharSequence(R.id.tc, "setFormat24Hour", format)
-                if (zone.isNotEmpty()) setString(R.id.tc, "setTimeZone", zone)
-                setTextViewTextSize(R.id.tc, TypedValue.COMPLEX_UNIT_DIP, size)
-                setTextColor(R.id.tc, color)
-            }
-        }
-
-        /** Digits without the empty room that a font keeps above and below them, so that they can be larger. */
-        fun digits(format: String, zone: String, size: Float, color: Int): RemoteViews {
-            val f = face(ctx, s, s.weight)
-            return piece(format, zone, size, color, s.weight).apply {
-                setViewPadding(R.id.tc, 0, px(ctx, EDGE - f.above * size), 0, px(ctx, EDGE - f.below * size))
-            }
-        }
-
-        fun digitSize(sample: String, roomW: Float, roomH: Float): Float {
-            val f = face(ctx, s, s.weight)
-            return min(roomW * 0.97f / f.paint.measureText(sample) * 100f, (roomH - 2 * EDGE) / f.digit).coerceAtLeast(8f) * s.scale / 100f
-        }
-
-        fun caption(name: String): String {
+        /** One clock, its caption over its time, in the middle of the height. [stack]: hours over minutes, with no caption. */
+        fun column(x: Float, room: Float, centered: Boolean, name: String, zone: String, share: Float = 1f, stack: Boolean = false) {
+            val at = Pen.local(zone, now)
             val parts = mutableListOf<String>()
-            if (s.showNames && name.isNotBlank()) parts += "'" + name.replace("'", "''") + "'"
-            if (s.showDate) parts += "EEE d"
-            if (!is24) parts += "a"
-            return parts.joinToString(" '·' ")
-        }
+            val sample = mutableListOf<String>()
+            if (!stack) {
+                if (s.showNames && name.isNotBlank()) { parts += name; sample += name }
+                if (s.showDate) { parts += Pen.format("EEE d", at); sample += "Wed 28" }
+                if (!pen.is24) { parts += Pen.format("a", at); sample += "PM" }
+            }
+            val cap = parts.joinToString(" · ")
+            val capSize = if (cap.isEmpty()) 0f else pen.fit(sample.joinToString(" · "), plain, (inH * 0.19f * share).coerceIn(11f, 18f), room)
+            val capH = if (cap.isEmpty()) 0f else capSize * 0.75f + gap + pen.descent(plain, capSize) * 0.6f
+            fun put(t: String, size: Float, draw: (Float) -> Unit, weight: Int) =
+                draw(if (centered) x + (room - pen.width(t, weight, size)) / 2 else x)
 
-        /** One clock: its caption over its time, as large as the room allows. */
-        fun column(layout: Int, name: String, zone: String, roomW: Float, roomH: Float, share: Float = 1f): RemoteViews {
-            val col = RemoteViews(ctx.packageName, layout)
-            col.removeAllViews(R.id.col)
-            val cap = caption(name)
-            val capSize = if (cap.isEmpty()) 0f else fit(ctx, s, "$name · Wed 28 · PM", min(s.weight, 1), (roomH * 0.17f * share).coerceIn(11f, 18f), roomW, 99f)
-            if (cap.isNotEmpty()) col.addView(R.id.col, piece(cap, zone, capSize, if (s.shadow) alpha(pal.ink, 0.94f) else pal.soft, min(s.weight, 1)))
-            val size = digitSize(if (is24) "00:00" else "10:00", roomW, (roomH - capSize * 1.35f) * share)
-            col.addView(R.id.col, digits(time, zone, size, pal.ink))
-            return col
+            val lines = if (stack) listOf(Pen.format(if (pen.is24) "HH" else "hh", at), Pen.format("mm", at)) else listOf(Pen.format(if (pen.is24) "HH:mm" else "h:mm", at))
+            val between = if (stack) 8f else 0f
+            val size = pen.digitSize(if (stack) "00" else pen.widest, room, ((inH - capH) * share - between) / lines.size)
+            val dh = pen.digitHeight(size)
+            var y = (h - capH - dh * lines.size - between) / 2
+            if (cap.isNotEmpty()) put(cap, capSize, { pen.text(c, cap, it, y + capSize * 0.75f, capSize, soft, plain) }, plain)
+            y += capH
+            lines.forEachIndexed { i, t ->
+                put(t, size, { pen.digits(c, t, it, y, size, if (i == 1) pal.soft else pal.ink) }, s.weight)
+                y += dh + between
+            }
         }
 
         when (s.layout) {
             ClockLayout.DUO -> {
                 val each = (inW - 12f) / 2
-                root.addView(R.id.row, column(R.layout.col_center, s.name1, s.zone1, each, inH))
-                root.addView(R.id.row, column(R.layout.col_center, s.name2, s.zone2, each, inH))
+                column(pad, each, true, s.name1, s.zone1)
+                column(pad + each + 12f, each, true, s.name2, s.zone2)
             }
-            ClockLayout.SOLO -> root.addView(R.id.row, column(R.layout.col_center, s.name1, s.zone1, inW, inH))
+            ClockLayout.SOLO -> column(pad, inW, true, s.name1, s.zone1)
             ClockLayout.BIG -> {
                 val side = inW * 0.36f
-                root.addView(R.id.row, column(R.layout.col_start, s.name1, s.zone1, inW - side - 14f, inH))
-                root.addView(R.id.row, column(R.layout.col_side, s.name2, s.zone2, side, inH, 0.62f))
+                column(pad, inW - side - 14f, false, s.name1, s.zone1)
+                column(pad + inW - side, side, false, s.name2, s.zone2, 0.66f)
             }
             ClockLayout.STACK -> {
-                val col = RemoteViews(ctx.packageName, R.layout.col_start)
-                col.removeAllViews(R.id.col)
                 val side = if (inW > 180f) inW * 0.45f else 0f
-                val size = digitSize("00", inW - side - 8f, inH / 2)
-                col.addView(R.id.col, digits(if (is24) "HH" else "hh", s.zone1, size, pal.ink))
-                col.addView(R.id.col, digits("mm", s.zone1, size, pal.soft))
-                root.addView(R.id.row, col)
-                if (side > 0) root.addView(R.id.row, column(R.layout.col_side, s.name2, s.zone2, side, inH, 0.5f))
+                column(pad, inW - side - 8f, false, s.name1, s.zone1, stack = true)
+                if (side > 0) column(pad + inW - side, side, false, s.name2, s.zone2, 0.5f)
             }
         }
-        root.setOnClickPendingIntent(android.R.id.background, Tap.intent(ctx, s.tapClock))
-        return root
+        return out
     }
 
-    private fun px(ctx: Context, dp: Float) = (dp * ctx.resources.displayMetrics.density).roundToInt()
-
-    /** Room round the digits for their shadow, in dp. */
-    const val EDGE = 3f
-
-    /** For a text size of 1: the height of a digit, and the font's empty room above and below it. */
-    class Face(val paint: Paint, val digit: Float, val above: Float, val below: Float)
-
-    fun face(ctx: Context, s: Style, weight: Int): Face {
-        val p = Paint().apply {
-            typeface = ctx.resources.getFont(s.font.fonts[weight])
-            fontFeatureSettings = "tnum"
-            textSize = 100f
-        }
-        val box = Rect().also { p.getTextBounds("0123456789", 0, 10, it) }
-        val m = p.fontMetrics
-        return Face(p, box.height() / 100f, (box.top - m.ascent) / 100f, (m.descent - box.bottom) / 100f)
-    }
-
-    /** The largest size, up to [size], at which [sample] fits the room. */
-    private fun fit(ctx: Context, s: Style, sample: String, weight: Int, size: Float, w: Float, h: Float): Float {
-        val p = face(ctx, s, weight).paint
-        val m = p.fontMetrics
-        return min(size, min(w * 0.97f / p.measureText(sample) * 100f, h / (m.descent - m.ascent) * 100f)).coerceAtLeast(8f)
-    }
-
-    private fun card(ctx: Context, s: Style, pal: Palette, w: Float, h: Float): Bitmap {
+    private fun card(ctx: Context, s: Style, w: Float, h: Float): Bitmap {
         if (s.cardOpacity == 0) return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        val d = ctx.resources.displayMetrics.density
-        val bmp = Bitmap.createBitmap(max(1, (w * d).roundToInt()), max(1, (h * d).roundToInt()), Bitmap.Config.ARGB_8888)
-        val q = min(s.corner.toFloat(), h / 2) * d
-        Canvas(bmp).drawRoundRect(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat(), q, q, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.card })
-        return bmp
+        val pen = Pen(ctx, s)
+        val q = min(s.corner.toFloat(), h / 2)
+        return pen.bitmap(w, h).also {
+            pen.canvas(it).drawRoundRect(0f, 0f, w, h, q, q, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette(ctx, s).card })
+        }
     }
 }
 
@@ -195,6 +161,7 @@ object Widgets {
 
     /** Every 15 minutes, the shortest that Android allows: new numbers, a new day, new wallpaper colors. */
     fun schedule(ctx: Context) {
+        Ticker.schedule(ctx)
         WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
             "refresh", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<RefreshWorker>(15, TimeUnit.MINUTES).build(),
@@ -217,6 +184,7 @@ object Widgets {
 class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         Widgets.refresh(applicationContext)
+        Ticker.schedule(applicationContext)
         return Result.success()
     }
 }
@@ -249,6 +217,7 @@ abstract class BaseProvider(private val kind: Kind) : AppWidgetProvider() {
 
     override fun onDeleted(ctx: Context, ids: IntArray) {
         Styles.forget(ctx, ids)
+        Ticker.schedule(ctx)
         if (Kind.entries.all { Widgets.ids(ctx, it).isEmpty() }) WorkManager.getInstance(ctx).cancelUniqueWork("refresh")
     }
 }

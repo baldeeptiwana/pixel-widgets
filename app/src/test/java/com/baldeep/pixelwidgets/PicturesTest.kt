@@ -140,6 +140,27 @@ class PicturesTest {
         captureRoboImage("build/pictures/editor-weather.png") { AppTheme { Surface { Editor(Kind.CLOCK, Style.clock.withSky(), day, 360f, 92f, true, 2, {}, {}) } } }
     }
 
+    /** The case from the phone: Fredoka, medium, 84%, on a 374 x 96 widget. */
+    @Test
+    fun everyFont() = captureRoboImage("build/pictures/fonts.png") {
+        AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            WidgetPreview(Kind.CLOCK, presets(Kind.CLOCK)[5].apply(Style.clock).copy(font = WidgetFont.FREDOKA, weight = 1, scale = 84), day, 374f, 96f)
+            WidgetFont.entries.forEach { WidgetPreview(Kind.CLOCK, presets(Kind.CLOCK)[5].apply(Style.clock).copy(font = it), day, 374f, 96f, 1) }
+        } } }
+    }
+
+    /** The Home screen ignores an app's fonts in text views, so no widget layout may hold any text view. */
+    @Test
+    fun noTextViewsInWidgets() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        fun all(v: android.view.View): List<android.view.View> =
+            listOf(v) + if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
+        for (s in listOf(Style.clock, Style.clock.withSky())) {
+            val v = ClockViews.build(ctx, s, 374f, 96f).apply(ctx, android.widget.FrameLayout(ctx))
+            org.junit.Assert.assertTrue(all(v).none { it is android.widget.TextView })
+        }
+    }
+
     @Test
     fun home() = captureRoboImage("build/pictures/home.png") {
         AppTheme { Surface { HomeContent(emptySet(), null, emptyList(), {}, {}) } }

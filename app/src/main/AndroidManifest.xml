@@ -3,6 +3,8 @@
 
     <!-- Only for the clock's weather and the city search. No health number is ever sent. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- For the clock, which is drawn anew each minute -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />
@@ -63,6 +65,12 @@
         <receiver android:name=".FitProvider" android:exported="true" android:label="@string/fit_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/fit_info" />
+        </receiver>
+        <receiver android:name=".TickReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
         </receiver>
         <receiver android:name=".RefreshReceiver" android:exported="false" />
     </application>

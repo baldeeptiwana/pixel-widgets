@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.text.format.DateFormat
-import android.util.TypedValue
 import android.widget.RemoteViews
 import java.time.Instant
 import java.time.ZoneId
@@ -20,16 +19,15 @@ import kotlin.math.roundToInt
 
 /** The clock in the colors of the sky: a panel for each city, day or night, rain or shine. */
 class SkyClock(private val ctx: Context, private val s: Style, private val w: Float, private val h: Float) {
-    private val density = ctx.resources.displayMetrics.density
+    private val pen = Pen(ctx, s)
     private val bold = max(s.weight, 1)
     private val plain = min(s.weight, 1)
-    private val is24 = when (s.hours) { 12 -> false; 24 -> true; else -> DateFormat.is24HourFormat(ctx) }
+    private val is24 = pen.is24
     private val now = System.currentTimeMillis()
 
     private class Panel(val city: City, val sky: Sky, val r: RectF, val stacked: Boolean) { var free: RectF? = null }
 
-    fun build(): RemoteViews {
-        val skies = listOf(s.city1, s.city2).map { it to Sky.over(ctx, it, s.weather, now) }
+    private val panels: List<Panel> = run {
         val sideBySide = w >= 250 && h < 280
         val split = if (s.layout == ClockLayout.BIG || s.layout == ClockLayout.STACK) 0.58f else 0.5f
         val rects = when {
@@ -37,27 +35,35 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
             sideBySide -> listOf(RectF(0f, 0f, w * split, h), RectF(w * split, 0f, w, h))
             else -> listOf(RectF(0f, 0f, w, h * split), RectF(0f, h * split, w, h))
         }
-        val panels = rects.mapIndexed { i, r -> Panel(skies[i].first, skies[i].second, r, i == 0 && s.layout == ClockLayout.STACK) }
+        val cities = listOf(s.city1, s.city2)
+        rects.mapIndexed { i, r -> Panel(cities[i], Sky.over(ctx, cities[i], s.weather, now), r, i == 0 && s.layout == ClockLayout.STACK) }
+    }
 
-        val root = RemoteViews(ctx.packageName, if (sideBySide || panels.size == 1) R.layout.sky_root else R.layout.sky_root_tall)
-        root.removeAllViews(R.id.row)
-        val ground = bitmap(1f)
+    /** The words that change each minute, alone. */
+    fun time(): Bitmap {
+        val out = pen.bitmap(w, h)
+        val c = pen.canvas(out)
+        panels.forEachIndexed { i, p -> panel(p, i, null, c) }
+        return out
+    }
+
+    fun build(): RemoteViews {
+        val root = RemoteViews(ctx.packageName, R.layout.sky_root)
+        val ground = pen.bitmap(w, h)
         val c = canvas(ground, 1f)
         panels.forEachIndexed { i, p ->
             c.drawRect(p.r, Paint().apply { color = alpha(if (i == 0) p.sky.colors.a else p.sky.colors.b, s.cardOpacity / 100f) })
         }
-        panels.forEachIndexed { i, p ->
-            root.addView(R.id.row, panel(p, i, c, sideBySide || panels.size == 1))
-        }
+        panels.forEachIndexed { i, p -> panel(p, i, c, null) }
         root.setImageViewBitmap(R.id.bg, ground)
+        ClockViews.putTime(ctx, root, s, w, h)
 
         val seen = if (!s.effects) 0 else if (s.moving) SkyArt.FRAMES else 1
-        val holders = listOf(R.id.f0, R.id.f1, R.id.f2, R.id.f3)
         // Half as sharp when large: Android limits how many pixels a widget may hold
         val sharp = if (w * h > 50_000) 0.5f else 0.75f
-        holders.forEachIndexed { n, id ->
+        listOf(R.id.f0, R.id.f1, R.id.f2, R.id.f3).forEachIndexed { n, id ->
             // Not moving: the four steps are the same picture
-            val b = if (n < seen) bitmap(sharp).also { b ->
+            val b = if (n < seen) pen.bitmap(w, h, sharp).also { b ->
                 val fc = canvas(b, sharp)
                 panels.forEachIndexed { i, p -> SkyArt.drift(fc, p.r, p.free, p.sky, inkOver(p), (now / 1_800_000).toInt() * 7 + i * 131, n) }
             } else null
@@ -75,9 +81,9 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
 
     private val frames = mutableListOf<Bitmap>()
 
-    // --- One panel: words that tick are clocks, the rest is painted
+    // --- One panel: what stays goes to [still], the words that change each minute to [live]
 
-    private fun panel(p: Panel, index: Int, c: Canvas, beside: Boolean): RemoteViews {
+    private fun panel(p: Panel, index: Int, still: Canvas?, live: Canvas?) {
         val k = p.sky.colors
         val ink = inkOver(p) ?: k.ink
         val soft = inkOver(p)?.let { alpha(it, 0.92f) } ?: k.soft
@@ -91,11 +97,8 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
         val flat = ih < 58
         val zone = p.city.zone
 
-        val col = RemoteViews(ctx.packageName, if (beside) R.layout.sky_col else R.layout.sky_col_tall)
-        col.removeAllViews(R.id.col)
-        if (beside && w > 0) col.setViewLayoutWidth(R.id.col, p.r.width(), TypedValue.COMPLEX_UNIT_DIP)
-        if (!beside) col.setViewLayoutHeight(R.id.col, p.r.height(), TypedValue.COMPLEX_UNIT_DIP)
-        col.setViewPadding(R.id.col, px(pad), px(padV), px(4f), 0)
+        val at = Pen.local(zone, now)
+        fun text(c: Canvas?, t: String, x: Float, base: Float, size: Float, color: Int, weight: Int) { c?.let { pen.text(it, t, x, base, size, color, weight) } }
 
         // The row on top: the name, with the temperature and a small picture at the right end
         val nameSize = (ih * 0.18f).coerceIn(12f, 17f)
@@ -109,23 +112,21 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
         if (top) topSize = min(min(s.tempSize.toFloat(), if (low) nameSize * 1.3f else 56f), max(10f, (iw - min(nameW, iw * 0.6f) - iconW - 8f) / width(temp!!, bold, 1f)))
         val nameFit = if (name.isEmpty()) 0f else fit(name, plain, nameSize, iw - (if (top) width(temp!!, bold, topSize) + 8f else 0f) - iconW)
         val rowH = max(if (name.isEmpty()) 0f else tall(plain, nameSize), if (topSize > 0) topSize * 0.95f else 0f)
-        if (rowH > 0) col.addView(R.id.col, piece("'" + name.replace("'", "''") + "'" + if (flat && !is24) " a" else "", zone, max(nameFit, 1f), ink, plain).also {
-            it.setViewPadding(R.id.tc, 0, px(rowH - tall(plain, max(nameFit, 1f))), 0, 0)
-        })
         val base = p.r.top + padV + rowH - descent(plain, nameSize)
-        if (top) text(c, temp!!, p.r.right - pad - width(temp, bold, topSize), base, topSize, ink, bold)
-        if (smallPicture) SkyArt.picture(c, p.r.right - pad - (if (top) width(temp!!, bold, topSize) + 5f else 0f) - iconW + 5f, base - nameSize * 1.12f, nameSize * 1.45f, p.sky, inkOver(p))
+        if (name.isNotEmpty()) text(live, name + if (flat && !is24) " · " + Pen.format("a", at) else "", x, base, nameFit, ink, plain)
+        if (top) text(still, temp!!, p.r.right - pad - width(temp, bold, topSize), base, topSize, ink, bold)
+        if (smallPicture && still != null) SkyArt.picture(still, p.r.right - pad - (if (top) width(temp!!, bold, topSize) + 5f else 0f) - iconW + 5f, base - nameSize * 1.12f, nameSize * 1.45f, p.sky, inkOver(p))
 
         // The line under the time
         val parts = mutableListOf<String>()
-        if (!is24 && !flat) parts += "a"
-        if (s.showDate && !flat) parts += "EEE d"
+        if (!is24 && !flat) parts += Pen.format("a", at)
+        if (s.showDate && !flat) parts += Pen.format("EEE d", at)
         val quoted = mutableListOf<String>()
         if (s.words && !flat) p.sky.words?.let { quoted += it }
         if (s.difference && !flat && index == 1) quoted += ahead()
         val oneLine = low || quoted.isEmpty()
-        val shown = parts + if (oneLine) quoted.map { "'$it'" } else emptyList()
-        val sample = (listOfNotNull("PM".takeIf { "a" in parts }, "Wed 28".takeIf { "EEE d" in parts }) + if (oneLine) quoted else emptyList()).joinToString(" · ")
+        val shown = parts + if (oneLine) quoted else emptyList()
+        val sample = (listOfNotNull("PM".takeIf { !is24 && !flat }, "Wed 28".takeIf { s.showDate && !flat }) + if (oneLine) quoted else emptyList()).joinToString(" · ")
         val dateSize = if (shown.isEmpty()) 0f else fit(sample, plain, nameSize * 0.95f, iw)
         val dateH = if (shown.isEmpty()) 0f else tall(plain, dateSize)
 
@@ -140,25 +141,22 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
         val tempH = if (foot) tempSize * 0.95f + 4f else 0f
 
         // The time takes what is left
-        val f = ClockViews.face(ctx, s, s.weight)
         val room = ih - rowH - dateH - linesH - tempH - 2f
-        val digits = if (is24) "00:00" else "10:00"
+        val sampleTime = if (p.stacked) "00" else pen.widest
         val rows = if (p.stacked) 2 else 1
-        val byWidth = iw * 0.98f / f.paint.measureText(if (p.stacked) "00" else digits) * 100f
-        val size = min(byWidth, (room / rows - 2 * EDGE) / f.digit).coerceAtLeast(10f) * s.scale / 100f
+        val size = pen.digitSize(sampleTime, iw, room / rows - 2 * EDGE)
         val formats = if (p.stacked) listOf(if (is24) "HH" else "hh", "mm") else listOf(if (is24) "HH:mm" else "h:mm")
-        formats.forEach { fm ->
-            col.addView(R.id.col, piece(fm, zone, size, ink, s.weight).also {
-                it.setViewPadding(R.id.tc, 0, px(EDGE - f.above * size), 0, px(EDGE - f.below * size))
-            })
+        val rowTall = pen.digitHeight(size) + 2 * EDGE
+        if (live != null) formats.forEachIndexed { i, fm ->
+            pen.digits(live, Pen.format(fm, at), x, p.r.top + padV + rowH + i * rowTall + EDGE, size, ink)
         }
-        if (shown.isNotEmpty()) col.addView(R.id.col, piece(shown.joinToString(" '·' "), zone, dateSize, soft, plain))
-        val timeH = rows * (f.digit * size + 2 * EDGE)
+        if (shown.isNotEmpty()) text(live, shown.joinToString(" · "), x, p.r.top + padV + rowH + rows * rowTall + dateH - descent(plain, dateSize), dateSize, soft, plain)
+        val timeH = rows * rowTall
         val headEnd = p.r.top + padV + rowH + timeH + dateH
 
         var bottom = p.r.bottom - padV
         lines.asReversed().forEach { l ->
-            text(c, l, x, bottom - descent(plain, nameSize * 0.85f), fit(l, plain, nameSize * 0.85f, iw), soft, plain)
+            text(still, l, x, bottom - descent(plain, nameSize * 0.85f), fit(l, plain, nameSize * 0.85f, iw), soft, plain)
             bottom -= lineH
         }
         var tempLeft = p.r.right
@@ -167,18 +165,17 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
             val y = if (s.tempPlace == Place.UNDER) headEnd + tempSize * 0.92f else bottom - tempSize * 0.08f
             val tx = if (s.tempPlace == Place.BOTTOM_RIGHT) p.r.right - pad - tw else x
             tempLeft = tx
-            text(c, temp, tx, y, tempSize, ink, bold)
+            text(still, temp, tx, y, tempSize, ink, bold)
         }
         if (s.drawing && !low && p.sky.reading != null) {
             val leftTaken = if (foot && s.tempPlace != Place.BOTTOM_RIGHT) width(temp!!, bold, tempSize) + 12f else 0f
             val rightTaken = if (foot && s.tempPlace == Place.BOTTOM_RIGHT) width(temp!!, bold, tempSize) + 12f else 0f
             val size2 = min(min(bottom - headEnd - 4f, iw - leftTaken - rightTaken), 110f)
-            if (size2 >= 26f) SkyArt.picture(c, if (rightTaken > 0) x else p.r.right - pad - size2, bottom - size2, size2, p.sky, inkOver(p))
+            if (size2 >= 26f && still != null) SkyArt.picture(still, if (rightTaken > 0) x else p.r.right - pad - size2, bottom - size2, size2, p.sky, inkOver(p))
         }
         // Bright stars and drops keep to the strip beside the time
-        val timeW = f.paint.measureText(if (p.stacked) "00" else digits) * size / 100f
+        val timeW = width(sampleTime, s.weight, size)
         p.free = RectF(x + timeW + 6f, p.r.top + padV + rowH + 4f, p.r.right - 6f, p.r.top + padV + rowH + timeH).takeIf { it.width() > 14 && it.height() > 14 }
-        return col
     }
 
     private fun inkOver(p: Panel): Int? = when {
@@ -201,43 +198,16 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
 
     // --- Tools
 
-    private fun px(dp: Float) = (dp * density).roundToInt()
-
-    private fun bitmap(sharp: Float) =
-        Bitmap.createBitmap(max(1, (w * density * sharp).roundToInt()), max(1, (h * density * sharp).roundToInt()), Bitmap.Config.ARGB_8888)
-
-    private fun canvas(b: Bitmap, sharp: Float) = Canvas(b).apply {
-        // Not plain "density": a Canvas has one of its own
-        val k = this@SkyClock.density * sharp
-        scale(k, k)
+    private fun canvas(b: Bitmap, sharp: Float): Canvas {
         val q = min(s.corner.toFloat(), h / 2)
-        clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w, h), q, q, Path.Direction.CW) })
+        return pen.canvas(b, sharp).also { it.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w, h), q, q, Path.Direction.CW) }) }
     }
 
-    private fun piece(format: String, zone: String, size: Float, color: Int, weight: Int) =
-        RemoteViews(ctx.packageName, (if (s.shadow) s.font.shadowLayouts else s.font.layouts)[weight]).apply {
-            setCharSequence(R.id.tc, "setFormat12Hour", format)
-            setCharSequence(R.id.tc, "setFormat24Hour", format)
-            if (zone.isNotEmpty()) setString(R.id.tc, "setTimeZone", zone)
-            setTextViewTextSize(R.id.tc, TypedValue.COMPLEX_UNIT_DIP, size)
-            setTextColor(R.id.tc, color)
-        }
+    private fun width(t: String, weight: Int, size: Float) = pen.width(t, weight, size)
+    private fun fit(t: String, weight: Int, size: Float, room: Float) = pen.fit(t, weight, size, room)
+    private fun tall(weight: Int, size: Float) = pen.tall(weight, size)
+    private fun descent(weight: Int, size: Float) = pen.descent(weight, size)
 
-    private val paints = List(3) { ClockViews.face(ctx, s, it).paint }
-    private fun width(t: String, weight: Int, size: Float) = paints[weight].measureText(t) * size / 100f
-    private fun fit(t: String, weight: Int, size: Float, room: Float) = min(size, max(8f, size * room * 0.98f / max(1f, width(t, weight, size))))
-    private fun tall(weight: Int, size: Float) = paints[weight].fontMetrics.let { (it.descent - it.ascent) * size / 100f }
-    private fun descent(weight: Int, size: Float) = paints[weight].fontMetrics.descent * size / 100f
-
-    private fun text(c: Canvas, t: String, x: Float, base: Float, size: Float, color: Int, weight: Int) {
-        c.drawText(t, x, base, Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
-            typeface = paints[weight].typeface
-            fontFeatureSettings = "tnum"
-            textSize = size
-            this.color = color
-            if (s.shadow) setShadowLayer(3f, 0f, 0.8f, 0x80000000.toInt())
-        })
-    }
-
-    private companion object { const val EDGE = ClockViews.EDGE }
+    /** Free room above and below the digits, in dp. */
+    private companion object { const val EDGE = 3f }
 }

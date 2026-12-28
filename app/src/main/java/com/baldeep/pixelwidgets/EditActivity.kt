@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -60,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -118,17 +120,27 @@ fun WidgetPreview(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, 
         Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(listOf(bright, dark, pale)[ground]).padding(horizontal = 12.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val wide = min(w, maxWidth.value)
-        AndroidView(
-            factory = { FrameLayout(it) },
-            modifier = Modifier.size(wide.dp, h.dp),
-            update = { box ->
-                val views = if (kind == Kind.CLOCK) ClockViews.build(box.context, style, wide, h)
-                else FitViews.build(box.context, style, data, true, wide, h)
-                box.removeAllViews()
-                box.addView(views.apply(box.context, box))
-            },
-        )
+        // Laid out at the widget's true size and then scaled as one picture, so that nothing sits otherwise than on the Home screen
+        val k = min(1f, maxWidth.value / w)
+        val minute by produceState(System.currentTimeMillis() / 60_000) {
+            while (true) {
+                delay(60_000 - System.currentTimeMillis() % 60_000)
+                value = System.currentTimeMillis() / 60_000
+            }
+        }
+        Box(Modifier.size((w * k).dp, (h * k).dp), contentAlignment = Alignment.Center) {
+            AndroidView(
+                factory = { FrameLayout(it) },
+                modifier = Modifier.requiredSize(w.dp, h.dp).graphicsLayer { scaleX = k; scaleY = k },
+                update = { box ->
+                    box.tag = minute // read here, so that the clock is drawn anew with it
+                    val views = if (kind == Kind.CLOCK) ClockViews.build(box.context, style, w, h)
+                    else FitViews.build(box.context, style, data, true, w, h)
+                    box.removeAllViews()
+                    box.addView(views.apply(box.context, box))
+                },
+            )
+        }
         // Taps on the preview must not leave the app
         Box(Modifier.matchParentSize().clickable(enabled = false) {})
     }
