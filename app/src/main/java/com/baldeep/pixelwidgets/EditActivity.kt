@@ -1,6 +1,7 @@
 package com.baldeep.pixelwidgets
 
 import android.app.Activity
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.graphics.Color as AColor
@@ -92,7 +93,7 @@ class EditActivity : ComponentActivity() {
         val kind = (if (id != 0) Widgets.kindOf(this, id) else Kind.entries.firstOrNull { it.name == intent.getStringExtra("kind") })
         if (kind == null) return finish()
         setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
-        val (w, h) = if (id != 0) Widgets.size(this, id) else 360f to 92f
+        val (w, h) = if (id != 0) Widgets.size(this, id) else if (kind == Kind.FOLDER) 300f to 200f else 360f to 92f
         setContent {
             AppTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -162,7 +163,8 @@ fun WidgetPreview(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, 
         contentAlignment = Alignment.Center,
     ) {
         // Laid out at the widget's true size and then scaled as one picture, so that nothing sits otherwise than on the Home screen
-        val k = min(1f, maxWidth.value / w)
+        // A slim folder is taller than the settings have room for
+        val k = min(1f, min(maxWidth.value / w, if (kind == Kind.FOLDER) 230f / h else 1f))
         val minute by produceState(System.currentTimeMillis() / 60_000) {
             while (true) {
                 delay(60_000 - System.currentTimeMillis() % 60_000)
@@ -171,12 +173,16 @@ fun WidgetPreview(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, 
         }
         Box(Modifier.size((w * k).dp, (h * k).dp), contentAlignment = Alignment.Center) {
             AndroidView(
-                factory = { FrameLayout(it) },
+                // Android fills a scrolling list only inside a widget's own frame
+                factory = { if (kind == Kind.FOLDER) AppWidgetHostView(it) else FrameLayout(it) },
                 modifier = Modifier.requiredSize(w.dp, h.dp).graphicsLayer { scaleX = k; scaleY = k },
                 update = { box ->
                     box.tag = minute // read here, so that the clock is drawn anew with it
-                    val views = if (kind == Kind.CLOCK) ClockViews.build(box.context, style, w, h)
-                    else FitViews.build(box.context, style, data, null, w, h)
+                    val views = when (kind) {
+                        Kind.CLOCK -> ClockViews.build(box.context, style, w, h)
+                        Kind.FIT -> FitViews.build(box.context, style, data, null, w, h)
+                        Kind.FOLDER -> FolderViews.build(box.context, 0, style, w, h, sample = true)
+                    }
                     box.removeAllViews()
                     box.addView(views.apply(box.context, box))
                 },
@@ -201,6 +207,11 @@ fun Editor(
     startTab: Int = 0, onChange: (Style) -> Unit, onDone: () -> Unit, sample: Boolean = false, onBack: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
+    val tabs = when (kind) {
+        Kind.CLOCK -> listOf("Look", "Clocks", "Weather", "Saved")
+        Kind.FIT -> listOf("Look", "Numbers", "Saved")
+        Kind.FOLDER -> listOf("Apps", "Look", "Saved")
+    }
     var ground by rememberSaveable { mutableIntStateOf(0) }
     var tall by rememberSaveable { mutableStateOf(false) }
     val ctx = LocalContext.current
@@ -215,7 +226,7 @@ fun Editor(
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back") }
-            Text(if (kind == Kind.CLOCK) "Big clock" else "Fitbit today", Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+            Text(kind.title, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
             Button(onClick = onDone) { Text(if (placed) "Done" else "Add to Home screen") }
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -223,11 +234,11 @@ fun Editor(
             if (kind == Kind.FIT && sample) SampleNote()
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Bright", "Dark", "Pale").forEachIndexed { i, n -> FilterChip(ground == i, { ground = i }, { Text(n) }) }
-                if (!placed) FilterChip(tall, { tall = !tall }, { Text("Two rows high") })
+                if (!placed && kind != Kind.FOLDER) FilterChip(tall, { tall = !tall }, { Text("Two rows high") })
             }
         }
         PrimaryTabRow(selectedTabIndex = tab) {
-            (if (kind == Kind.CLOCK) listOf("Look", "Clocks", "Weather", "Saved") else listOf("Look", "Numbers", "Saved")).forEachIndexed { i, n ->
+            tabs.forEachIndexed { i, n ->
                 Tab(tab == i, { tab = i }, text = { Text(n) })
             }
         }
@@ -236,10 +247,11 @@ fun Editor(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             when {
-                tab == 0 -> Look(kind, s, onChange)
-                tab == (if (kind == Kind.CLOCK) 3 else 2) -> Saved(kind, s, onChange)
-                kind == Kind.CLOCK && tab == 1 -> Clocks(s, onChange)
-                kind == Kind.CLOCK -> WeatherTab(s, onChange)
+                tabs[tab] == "Look" -> Look(kind, s, onChange)
+                tabs[tab] == "Saved" -> Saved(kind, s, onChange)
+                tabs[tab] == "Apps" -> AppsTab(s, onChange)
+                tabs[tab] == "Clocks" -> Clocks(s, onChange)
+                tabs[tab] == "Weather" -> WeatherTab(s, onChange)
                 else -> Numbers(s, onChange)
             }
         }
@@ -250,6 +262,7 @@ fun Editor(
 
 @Composable
 private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
+    if (kind == Kind.FOLDER) FolderIcons(s, set)
     Group("Start from") {
         Chips(presets(kind), { it.label }, { it.apply(s) == s }) { set(it.apply(s)) }
     }
@@ -258,7 +271,7 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
         val ctx = LocalContext.current
         var custom by remember { mutableStateOf(false) }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Scheme.entries.forEach { c ->
+            Scheme.entries.filter { it != Scheme.SKY || kind != Kind.FOLDER }.forEach { c ->
                 Swatch(c.label, Color(cardColor(ctx, s.copy(scheme = c))), s.scheme == c) {
                     if (c == Scheme.SKY) return@Swatch set(s.withSky())
                     // A new color on an invisible card would not show
@@ -280,6 +293,8 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
     }
     if (kind == Kind.FIT) Slide(if (s.fitLayout == FitLayout.BLOCKS) "Opacity of blocks without a goal" else "Pill opacity", s.pillOpacity, 0..100, { if (it == 0) "Invisible" else "$it%" }) { set(s.copy(pillOpacity = it)) }
     Slide("Roundness", s.corner, 0..48, { "$it" }) { set(s.copy(corner = it)) }
+    // A folder without names has no text
+    if (kind == Kind.FOLDER && !s.appNames) return
     Group("Text color") {
         var custom by remember { mutableStateOf(false) }
         val fixed = listOf(0 to "Automatic", AColor.WHITE to "White", AColor.BLACK to "Black")
@@ -389,7 +404,11 @@ private fun Saved(kind: Kind, s: Style, set: (Style) -> Unit) {
     var setups by remember { mutableStateOf(Setups.all(ctx, kind)) }
     var naming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Setup?>(null) }
-    val what = if (kind == Kind.CLOCK) "colors, fonts, sizes, layout, cities and weather" else "colors, fonts, sizes, layout, numbers and goals"
+    val what = when (kind) {
+        Kind.CLOCK -> "colors, fonts, sizes, layout, cities and weather"
+        Kind.FIT -> "colors, fonts, sizes, layout, numbers and goals"
+        Kind.FOLDER -> "its apps, their order, icons and colors"
+    }
     Group("Save these settings") {
         Text("Keeps everything about this widget: $what.", style = MaterialTheme.typography.bodyMedium)
         Button(onClick = { naming = true }) { Text("Save settings") }
@@ -485,7 +504,7 @@ private fun AppDialog(close: () -> Unit, pick: (String) -> Unit) {
 // --- The controls
 
 @Composable
-private fun Group(title: String, content: @Composable () -> Unit) {
+fun Group(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         content()
@@ -493,14 +512,14 @@ private fun Group(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun <T> Chips(all: List<T>, label: (T) -> String, on: (T) -> Boolean, pick: (T) -> Unit) {
+fun <T> Chips(all: List<T>, label: (T) -> String, on: (T) -> Boolean, pick: (T) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         all.forEach { FilterChip(on(it), { pick(it) }, { Text(label(it)) }) }
     }
 }
 
 @Composable
-private fun Slide(title: String, value: Int, range: IntRange, show: (Int) -> String, set: (Int) -> Unit) {
+fun Slide(title: String, value: Int, range: IntRange, show: (Int) -> String, set: (Int) -> Unit) {
     Column {
         Row {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -516,7 +535,7 @@ private fun Slide(title: String, value: Int, range: IntRange, show: (Int) -> Str
 }
 
 @Composable
-private fun Toggle(title: String, note: String?, on: Boolean, set: (Boolean) -> Unit) {
+fun Toggle(title: String, note: String?, on: Boolean, set: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { set(!on) }.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -555,7 +574,7 @@ private fun BlockColors(s: Style, set: (Style) -> Unit) {
 
 /** Chosen by the look, taken from the wallpaper, or picked. */
 @Composable
-private fun ColorChoice(title: String, value: Int, auto: String = "Automatic", set: (Int) -> Unit) {
+fun ColorChoice(title: String, value: Int, auto: String = "Automatic", set: (Int) -> Unit) {
     var custom by remember { mutableStateOf(false) }
     Group(title) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -571,7 +590,7 @@ private fun ColorChoice(title: String, value: Int, auto: String = "Automatic", s
 }
 
 @Composable
-private fun ColorDialog(start: Int, close: () -> Unit, done: (Int) -> Unit) {
+fun ColorDialog(start: Int, close: () -> Unit, done: (Int) -> Unit) {
     val hsv = remember { FloatArray(3).also { AColor.colorToHSV(start, it) } }
     var hue by remember { mutableFloatStateOf(hsv[0]) }
     var sat by remember { mutableFloatStateOf(hsv[1]) }

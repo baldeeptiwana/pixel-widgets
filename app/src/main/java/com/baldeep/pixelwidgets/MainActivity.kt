@@ -132,8 +132,7 @@ fun HomeContent(
         if (!granted.isNullOrEmpty() && (data == null || data.isEmpty)) NoNumbersCard(sharing, data != null, others, failure, onConnect)
         Text("Make a new widget", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         val real = data?.takeIf { !it.isEmpty }
-        KindCard("Big clock", Kind.CLOCK, real)
-        KindCard("Fitbit today", Kind.FIT, real)
+        Kind.entries.forEach { KindCard(it.title, it, real) }
         if (placed.isNotEmpty()) {
             Text("On your Home screen", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
             placed.forEach { (kind, id) ->
@@ -258,7 +257,7 @@ private fun KindCard(title: String, kind: Kind, data: FitData?) {
     Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            WidgetPreview(kind, Styles.load(ctx, kind, 0), data ?: FitData.sample, 330f, if (kind == Kind.CLOCK) 96f else 92f)
+            WidgetPreview(kind, Styles.load(ctx, kind, 0), data ?: FitData.sample, if (kind == Kind.FOLDER) 300f else 330f, if (kind == Kind.CLOCK) 96f else if (kind == Kind.FIT) 92f else 170f)
             if (kind == Kind.FIT && data == null) SampleNote()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { addToHome(ctx, kind) }) { Text("Add to Home screen") }

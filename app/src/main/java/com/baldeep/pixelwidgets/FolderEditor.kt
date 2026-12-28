@@ -1,0 +1,174 @@
+package com.baldeep.pixelwidgets
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+private val rowHeight = 60.dp
+
+/** [list] with the item at [from] moved to [to]. */
+fun <T> moved(list: List<T>, from: Int, to: Int): List<T> =
+    if (from !in list.indices || to !in list.indices) list else list.toMutableList().apply { add(to, removeAt(from)) }
+
+/** Which apps the folder holds, and their order. */
+@Composable
+fun AppsTab(s: Style, set: (Style) -> Unit) {
+    val ctx = LocalContext.current
+    var adding by remember { mutableStateOf(false) }
+    val latest by rememberUpdatedState(s)
+    Button(onClick = { adding = true }) { Text(if (s.apps.isEmpty()) "Choose apps" else "Add or remove apps") }
+    if (s.apps.isEmpty()) Text("The preview shows some of your apps until you choose your own.", style = MaterialTheme.typography.bodyMedium)
+    else Group("In the folder (${s.apps.size})") {
+        Text("Drag the handle to change the order.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        var dragged by remember { mutableStateOf<String?>(null) }
+        var by by remember { mutableFloatStateOf(0f) }
+        val step = with(LocalDensity.current) { rowHeight.toPx() }
+        Column {
+            s.apps.forEach { id ->
+                key(id) {
+                    val app = remember(id) { FolderApps.find(ctx, id) }
+                    val name = app?.name ?: "Not installed"
+                    fun move(way: Int): Boolean {
+                        val at = latest.apps.indexOf(id)
+                        if (at + way !in latest.apps.indices) return false
+                        set(latest.copy(apps = moved(latest.apps, at, at + way)))
+                        return true
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().height(rowHeight).zIndex(if (dragged == id) 1f else 0f)
+                            .offset { IntOffset(0, if (dragged == id) by.roundToInt() else 0) }
+                            .semantics {
+                                customActions = listOf(CustomAccessibilityAction("Move up") { move(-1) }, CustomAccessibilityAction("Move down") { move(1) })
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(44.dp).pointerInput(id) {
+                                detectVerticalDragGestures(
+                                    onDragStart = { dragged = id; by = 0f },
+                                    onDragEnd = { dragged = null },
+                                    onDragCancel = { dragged = null },
+                                ) { change, d ->
+                                    change.consume()
+                                    by += d
+                                    // One place at a time. The row keeps under the finger, as what it moved is taken off.
+                                    if (by > step / 2 && move(1)) by -= step else if (by < -step / 2 && move(-1)) by += step
+                                }
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(painterResource(R.drawable.ic_drag), "Drag $name") }
+                        AppIcon(s, id)
+                        Text(name, Modifier.weight(1f).padding(horizontal = 14.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        IconButton(onClick = { set(latest.copy(apps = latest.apps - id)) }) { Icon(painterResource(R.drawable.ic_remove), "Remove $name") }
+                    }
+                }
+            }
+        }
+    }
+    if (adding) AppsDialog(s, { adding = false }) { set(s.copy(apps = it)); adding = false }
+}
+
+@Composable
+private fun AppIcon(s: Style, id: String) {
+    val ctx = LocalContext.current
+    val look = listOf(s.iconColors, s.iconBack, s.iconFront, s.iconShape)
+    val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, look) {
+        value = withContext(Dispatchers.Default) { FolderIcon.draw(ctx, s, id, 132).asImageBitmap() }
+    }
+    Box(Modifier.size(44.dp)) { picture?.let { Image(it, null, Modifier.size(44.dp)) } }
+}
+
+@Composable
+private fun AppsDialog(s: Style, close: () -> Unit, done: (List<String>) -> Unit) {
+    val ctx = LocalContext.current
+    var find by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf(s.apps) }
+    val apps by produceState(emptyList<FolderApp>()) { value = withContext(Dispatchers.IO) { FolderApps.all(ctx) } }
+    AlertDialog(
+        onDismissRequest = close,
+        confirmButton = { Button(onClick = { done(chosen) }) { Text("Use ${chosen.size}") } },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+        title = { Text("Choose apps") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), label = { Text("App name") }, singleLine = true)
+                LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    items(apps.filter { it.name.contains(find.trim(), ignoreCase = true) }, key = { it.id }) { app ->
+                        fun flip() { chosen = if (app.id in chosen) chosen - app.id else chosen + app.id }
+                        Row(Modifier.fillMaxWidth().height(56.dp).clickable { flip() }, verticalAlignment = Alignment.CenterVertically) {
+                            AppIcon(s, app.id)
+                            Text(app.name, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Checkbox(app.id in chosen, { flip() })
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** The part of the Look tab that only the folder has. */
+@Composable
+fun FolderIcons(s: Style, set: (Style) -> Unit) {
+    Group("Icons") {
+        Chips(IconColors.entries, { it.label }, { s.iconColors == it }) { set(s.copy(iconColors = it)) }
+        if (s.iconColors != IconColors.ORIGINAL) Text(
+            "Uses each app's own one-color icon. Apps without one get a simple version of their icon.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (s.iconColors == IconColors.CUSTOM) {
+        ColorChoice("Icon background", s.iconBack, "Black") { set(s.copy(iconBack = it)) }
+        ColorChoice("Icon drawing", s.iconFront, "Cream") { set(s.copy(iconFront = it)) }
+    }
+    Group("Icon shape") { Chips(IconShape.entries, { it.label }, { s.iconShape == it }) { set(s.copy(iconShape = it)) } }
+    Slide("Icon size", s.iconSize, 36..64, { "$it" }) { set(s.copy(iconSize = it)) }
+    Toggle("App names", "Needs a folder at least two apps wide", s.appNames) { set(s.copy(appNames = it)) }
+}

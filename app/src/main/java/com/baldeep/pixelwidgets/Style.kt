@@ -3,10 +3,18 @@ package com.baldeep.pixelwidgets
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.min
 
-enum class Kind { CLOCK, FIT }
+enum class Kind(val title: String) { CLOCK("Big clock"), FIT("Fitbit today"), FOLDER("Smart folder") }
+
+/** The folder's icons. */
+enum class IconColors(val label: String) {
+    CREAM("Cream on black"), WALLPAPER("Wallpaper color"), ORIGINAL("Original colors"), CUSTOM("My own")
+}
+
+enum class IconShape(val label: String) { CLOVER("Clover"), CIRCLE("Circle"), SQUARE("Square") }
 
 enum class ClockLayout(val label: String) {
     DUO("Side by side"), BIG("One big, one small"), SOLO("One clock"), STACK("Stacked digits")
@@ -120,6 +128,16 @@ data class Style(
     val tapClock: String = Tap.ALARMS,
     val tapSteps: String = Tap.REFRESH,
     val tapRest: String = Tap.HEALTH,
+    // Folder
+    /** The apps, as components, in the person's order. */
+    val apps: List<String> = emptyList(),
+    val iconColors: IconColors = IconColors.CREAM,
+    /** For [IconColors.CUSTOM]: [AUTO], [FROM_WALLPAPER] or a color. */
+    val iconBack: Int = AUTO,
+    val iconFront: Int = AUTO,
+    val iconShape: IconShape = IconShape.CLOVER,
+    val iconSize: Int = 50,
+    val appNames: Boolean = false,
 ) {
     val city1 get() = City(name1, zone1, lat1, lon1)
     val city2 get() = City(name2, zone2, lat2, lon2)
@@ -153,13 +171,16 @@ data class Style(
         put("sunTimes", sunTimes); put("difference", difference)
         put("tone", tone.name); put("detail", detail.name)
         put("showTime", showTime); put("tapClock", tapClock); put("tapSteps", tapSteps); put("tapRest", tapRest)
+        put("apps", JSONArray(apps)); put("iconColors", iconColors.name); put("iconBack", iconBack); put("iconFront", iconFront)
+        put("iconShape", iconShape.name); put("iconSize", iconSize); put("appNames", appNames)
     }.toString()
 
     companion object {
         val clock = Style(cardOpacity = 0, ink = Color.WHITE, weight = 2, shadow = true)
         val fit = Style()
+        val folder = Style(scheme = Scheme.CUSTOM, customColor = 0xFF1B1A10.toInt(), corner = 28)
 
-        fun default(kind: Kind) = if (kind == Kind.CLOCK) clock else fit
+        fun default(kind: Kind) = when (kind) { Kind.CLOCK -> clock; Kind.FIT -> fit; Kind.FOLDER -> folder }
 
         private inline fun <reified T : Enum<T>> pick(name: String, fallback: T): T =
             enumValues<T>().firstOrNull { it.name == name } ?: fallback
@@ -223,6 +244,13 @@ data class Style(
                 tapClock = o.optString("tapClock", d.tapClock),
                 tapSteps = o.optString("tapSteps", d.tapSteps),
                 tapRest = o.optString("tapRest", d.tapRest),
+                apps = o.optJSONArray("apps")?.let { a -> List(a.length()) { a.getString(it) } } ?: d.apps,
+                iconColors = pick(o.optString("iconColors"), d.iconColors),
+                iconBack = o.optInt("iconBack", d.iconBack),
+                iconFront = o.optInt("iconFront", d.iconFront),
+                iconShape = pick(o.optString("iconShape"), d.iconShape),
+                iconSize = o.optInt("iconSize", d.iconSize).coerceIn(32, 72),
+                appNames = o.optBoolean("appNames", d.appNames),
             )
         } catch (e: org.json.JSONException) {
             d
@@ -235,8 +263,9 @@ data class Preset(val label: String, val apply: (Style) -> Style)
 /** Without pill and accent colors of its own. */
 private fun Style.plain() = copy(pillColor = AUTO, accent = AUTO)
 
-fun presets(kind: Kind): List<Preset> = listOf(
-    Preset("Day and night") { it.withSky() },
+fun presets(kind: Kind): List<Preset> = listOfNotNull(
+    if (kind == Kind.FOLDER) Preset("Olive black") { it.copy(scheme = Scheme.CUSTOM, customColor = Style.folder.customColor, cardOpacity = 100, ink = 0, shadow = false).plain() }
+    else Preset("Day and night") { it.withSky() },
     Preset("Invisible") { it.copy(cardOpacity = 0, pillOpacity = if (kind == Kind.FIT) 0 else it.pillOpacity, ink = Color.WHITE, shadow = true).plain() },
     Preset("Ice cards") { it.copy(scheme = Scheme.ICE, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false, corner = 26).plain() },
     Preset("Glass") { it.copy(scheme = Scheme.WHITE, cardOpacity = 22, pillOpacity = 45, ink = Color.WHITE, shadow = true, corner = 28).plain() },

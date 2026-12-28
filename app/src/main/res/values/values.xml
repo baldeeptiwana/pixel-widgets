@@ -5,6 +5,9 @@
     <string name="clock_desc">Two time zones, big and see-through</string>
     <string name="fit_name">Fitbit today</string>
     <string name="fit_desc">Steps, heart rate, distance and calories</string>
+    <string name="folder_name">Smart folder</string>
+    <string name="folder_desc">Your apps in any size, to scroll through</string>
+    <string name="folder_empty">Choose apps</string>
     <color name="launcher_bg">#14303A</color>
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar" />
 </resources>

@@ -140,7 +140,11 @@ object FitViews {
 }
 
 object Widgets {
-    fun provider(kind: Kind) = if (kind == Kind.CLOCK) ClockProvider::class.java else FitProvider::class.java
+    fun provider(kind: Kind) = when (kind) {
+        Kind.CLOCK -> ClockProvider::class.java
+        Kind.FIT -> FitProvider::class.java
+        Kind.FOLDER -> FolderProvider::class.java
+    }
 
     fun ids(ctx: Context, kind: Kind): IntArray =
         AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, provider(kind)))
@@ -149,6 +153,7 @@ object Widgets {
         when (AppWidgetManager.getInstance(ctx).getAppWidgetInfo(id)?.provider?.className) {
             ClockProvider::class.java.name -> Kind.CLOCK
             FitProvider::class.java.name -> Kind.FIT
+            FolderProvider::class.java.name -> Kind.FOLDER
             else -> null
         }
 
@@ -163,13 +168,22 @@ object Widgets {
     fun update(ctx: Context, kind: Kind, id: Int) {
         val (w, h) = size(ctx, id)
         val s = Styles.load(ctx, kind, id)
-        val views = if (kind == Kind.CLOCK) ClockViews.build(ctx, s, w, h)
-        else FitViews.build(ctx, s, Health.saved(ctx), Health.problem(ctx), w, h)
+        val views = when (kind) {
+            Kind.CLOCK -> ClockViews.build(ctx, s, w, h)
+            Kind.FIT -> FitViews.build(ctx, s, Health.saved(ctx), Health.problem(ctx), w, h)
+            Kind.FOLDER -> FolderViews.build(ctx, id, s, w, h)
+        }
         AppWidgetManager.getInstance(ctx).updateAppWidget(id, views)
         if (kind == Kind.CLOCK) Ticker.drawnWhole(ctx, id)
+        if (kind == Kind.FOLDER) FolderViews.drawn(ctx, id, FolderViews.state(ctx, s, w, h))
     }
 
-    fun updateAll(ctx: Context) = Kind.entries.forEach { kind -> ids(ctx, kind).forEach { update(ctx, kind, it) } }
+    fun updateAll(ctx: Context) = Kind.entries.forEach { kind -> ids(ctx, kind).forEach { if (kind != Kind.FOLDER || !folderIsFresh(ctx, it)) update(ctx, kind, it) } }
+
+    private fun folderIsFresh(ctx: Context, id: Int): Boolean {
+        val (w, h) = size(ctx, id)
+        return FolderViews.isDrawn(ctx, id, FolderViews.state(ctx, Styles.load(ctx, Kind.FOLDER, id), w, h))
+    }
 
     /** Every 15 minutes, the shortest that Android allows: new numbers, a new day, new wallpaper colors. */
     fun schedule(ctx: Context) {
@@ -185,7 +199,7 @@ object Widgets {
         Health.refresh(ctx)
         val skies = Kind.entries.flatMap { k -> ids(ctx, k).map { k to Styles.load(ctx, k, it) } }
             .filter { (_, s) -> s.scheme == Scheme.SKY && s.weather }
-        val cities = skies.flatMap { (k, s) -> if (k == Kind.FIT || s.layout == ClockLayout.SOLO) listOf(s.city1) else listOf(s.city1, s.city2) }
+        val cities = skies.flatMap { (k, s) -> if (k != Kind.CLOCK || s.layout == ClockLayout.SOLO) listOf(s.city1) else listOf(s.city1, s.city2) }
         updateAll(ctx)
         if (cities.isEmpty()) return
         Weather.refresh(ctx, cities, weatherAge * 60_000L)
@@ -236,3 +250,4 @@ abstract class BaseProvider(private val kind: Kind) : AppWidgetProvider() {
 
 class ClockProvider : BaseProvider(Kind.CLOCK)
 class FitProvider : BaseProvider(Kind.FIT)
+class FolderProvider : BaseProvider(Kind.FOLDER)
