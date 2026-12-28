@@ -45,7 +45,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,8 +70,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.time.ZoneId
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -141,20 +143,29 @@ fun Editor(
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var ground by rememberSaveable { mutableIntStateOf(0) }
     var tall by rememberSaveable { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    var fetched by remember { mutableIntStateOf(0) }
+    LaunchedEffect(s.scheme, s.weather, s.lat1, s.lon1, s.lat2, s.lon2) {
+        if (s.scheme == Scheme.SKY && s.weather && Weather.sample == null) {
+            Weather.refresh(ctx, listOf(s.city1, s.city2), 25 * 60_000L)
+            fetched++
+            Widgets.updateAll(ctx)
+        }
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (kind == Kind.CLOCK) "Big clock" else "Fitbit today", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             Button(onClick = onDone) { Text(if (placed) "Done" else "Add to Home screen") }
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            WidgetPreview(kind, s, data, w, if (tall) 190f else h, ground)
+            key(fetched) { WidgetPreview(kind, s, data, w, if (tall) 190f else h, ground) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Bright", "Dark", "Pale").forEachIndexed { i, n -> FilterChip(ground == i, { ground = i }, { Text(n) }) }
                 if (!placed) FilterChip(tall, { tall = !tall }, { Text("Two rows high") })
             }
         }
         PrimaryTabRow(selectedTabIndex = tab) {
-            listOf("Look", if (kind == Kind.CLOCK) "Clocks" else "Numbers").forEachIndexed { i, n ->
+            (if (kind == Kind.CLOCK) listOf("Look", "Clocks", "Weather") else listOf("Look", "Numbers")).forEachIndexed { i, n ->
                 Tab(tab == i, { tab = i }, text = { Text(n) })
             }
         }
@@ -164,7 +175,8 @@ fun Editor(
         ) {
             when {
                 tab == 0 -> Look(kind, s, onChange)
-                kind == Kind.CLOCK -> Clocks(s, onChange)
+                kind == Kind.CLOCK && tab == 1 -> Clocks(s, onChange)
+                kind == Kind.CLOCK -> WeatherTab(s, onChange)
                 else -> Numbers(s, onChange)
             }
         }
@@ -185,6 +197,7 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Scheme.entries.forEach { c ->
                 Swatch(c.label, Color(cardColor(ctx, s.copy(scheme = c))), s.scheme == c) {
+                    if (c == Scheme.SKY) return@Swatch set(s.withSky())
                     // A new color on an invisible card would not show
                     set(s.copy(scheme = c, cardOpacity = if (s.cardOpacity == 0) 100 else s.cardOpacity))
                     if (c == Scheme.CUSTOM) custom = true
@@ -220,12 +233,12 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
 @Composable
 private fun Clocks(s: Style, set: (Style) -> Unit) {
     Group("Layout") { Chips(ClockLayout.entries, { it.label }, { s.layout == it }) { set(s.copy(layout = it)) } }
-    Place("First clock", s.name1, s.zone1) { n, z -> set(s.copy(name1 = n, zone1 = z)) }
-    if (s.layout != ClockLayout.SOLO) Place("Second clock", s.name2, s.zone2) { n, z -> set(s.copy(name2 = n, zone2 = z)) }
+    PlaceRow("First clock", s.name1, s.city1) { set(s.copy(name1 = it.name, zone1 = it.zone, lat1 = it.lat, lon1 = it.lon)) }
+    if (s.layout != ClockLayout.SOLO) PlaceRow("Second clock", s.name2, s.city2) { set(s.copy(name2 = it.name, zone2 = it.zone, lat2 = it.lat, lon2 = it.lon)) }
     Group("Hours") { Chips(listOf(0, 12, 24), { if (it == 0) "Like the phone" else "$it-hour" }, { s.hours == it }) { set(s.copy(hours = it)) } }
     Toggle("City names", null, s.showNames) { set(s.copy(showNames = it)) }
     Toggle("Day and date", null, s.showDate) { set(s.copy(showDate = it)) }
-    TapRow("A tap opens", s.tapClock, listOf(Tap.ALARMS, Tap.SETTINGS)) { set(s.copy(tapClock = it)) }
+    TapRow("A tap opens", s.tapClock, listOf(Tap.ALARMS, Tap.REFRESH, Tap.SETTINGS)) { set(s.copy(tapClock = it)) }
 }
 
 @Composable
@@ -423,44 +436,75 @@ private fun ColorDialog(start: Int, close: () -> Unit, done: (Int) -> Unit) {
 }
 
 @Composable
-private fun Place(title: String, name: String, zone: String, set: (String, String) -> Unit) {
+private fun PlaceRow(title: String, name: String, city: City, set: (City) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     Group(title) {
-        OutlinedTextField(name, { set(it.take(24), zone) }, Modifier.fillMaxWidth(), label = { Text("Name on the widget") }, singleLine = true)
-        TextButton(onClick = { picking = true }) { Text("Time zone: " + zoneName(zone)) }
+        OutlinedTextField(name, { set(city.copy(name = it.take(24))) }, Modifier.fillMaxWidth(), label = { Text("Name on the widget") }, singleLine = true)
+        FilledTonalButton(onClick = { picking = true }) { Text("Change the city") }
     }
-    if (picking) ZoneDialog({ picking = false }) { z ->
-        // A name that only repeated the old zone follows the new one
-        val follows = name.isBlank() || name == city(zone) || zone != z
-        set(if (follows) city(z) else name, z)
-        picking = false
-    }
+    if (picking) CityDialog({ picking = false }) { set(it); picking = false }
 }
 
-private fun city(zone: String) = if (zone.isEmpty()) "Here" else zone.substringAfterLast('/').replace('_', ' ')
-private fun zoneName(zone: String) = if (zone.isEmpty()) "this phone's" else city(zone)
-
 @Composable
-private fun ZoneDialog(close: () -> Unit, pick: (String) -> Unit) {
+private fun CityDialog(close: () -> Unit, pick: (City) -> Unit) {
     var find by remember { mutableStateOf("") }
-    val all = remember { listOf("") + ZoneId.getAvailableZoneIds().filter { '/' in it && !it.startsWith("Etc/") && !it.startsWith("SystemV/") }.sortedBy(::city) }
-    val shown = all.filter { find.isBlank() || it.replace('_', ' ').contains(find.trim(), ignoreCase = true) }
+    val online by produceState(emptyList<City>(), find) {
+        if (find.trim().length < 2) { value = emptyList(); return@produceState }
+        delay(350)
+        value = Weather.search(find.trim())
+    }
+    val known = Weather.known.filter { (it.name + " " + it.area).contains(find.trim(), ignoreCase = true) }
+    val shown = (known + online).distinctBy { it.name to it.area }
     AlertDialog(
         onDismissRequest = close,
         confirmButton = { TextButton(onClick = close) { Text("Cancel") } },
-        title = { Text("Time zone") },
+        title = { Text("Pick a city") },
         text = {
             Column {
-                OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), label = { Text("Large city or region") }, singleLine = true)
+                OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), label = { Text("City") }, singleLine = true)
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(shown) { z ->
-                        Column(Modifier.fillMaxWidth().clickable { pick(z) }.padding(vertical = 10.dp)) {
-                            Text(if (z.isEmpty()) "This phone's time zone" else city(z), style = MaterialTheme.typography.bodyLarge)
-                            if (z.isNotEmpty()) Text(z.replace('_', ' '), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                    if (find.isBlank()) item {
+                        CityLine("Wherever this phone is", "Its time zone. No weather.") { pick(City("Here", "", null, null)) }
                     }
+                    items(shown) { c -> CityLine(c.name, c.area) { pick(c) } }
+                    if (shown.isEmpty()) item { Text("No city found. The search needs internet.", Modifier.padding(vertical = 12.dp)) }
                 }
             }
         },
     )
+}
+
+@Composable
+private fun CityLine(name: String, area: String, pick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = pick).padding(vertical = 10.dp)) {
+        Text(name, style = MaterialTheme.typography.bodyLarge)
+        if (area.isNotEmpty()) Text(area, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun WeatherTab(s: Style, set: (Style) -> Unit) {
+    if (s.scheme != Scheme.SKY) {
+        Text("The weather comes with the Day and night look: a panel for each city, yellow by day, black by night, blue in the rain.", style = MaterialTheme.typography.bodyLarge)
+        Button(onClick = { set(s.withSky()) }) { Text("Use Day and night") }
+        Text("For weather on an invisible background, use it and then set Card opacity to 0.", style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+    Toggle("Weather", "From Open-Meteo.com, about every 30 minutes. Off: only day and night.", s.weather) { set(s.copy(weather = it)) }
+    if (s.weather) {
+        Group("Temperature") {
+            Chips(Place.entries, { it.label }, { s.tempPlace == it }) { set(s.copy(tempPlace = it)) }
+            Text("One row high, it stays at the top right.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (s.tempPlace != Place.HIDDEN) {
+            Slide("Temperature size", s.tempSize, 12..56, { "$it" }) { set(s.copy(tempSize = it)) }
+            Chips(listOf(true, false), { if (it) "Fahrenheit" else "Celsius" }, { s.fahrenheit == it }) { set(s.copy(fahrenheit = it)) }
+        }
+        Toggle("Weather in words", "Such as Partly cloudy", s.words) { set(s.copy(words = it)) }
+        Toggle("Weather picture", "Sun, moon, clouds or rain", s.drawing) { set(s.copy(drawing = it)) }
+    }
+    Toggle("Sky in the background", "Stars, rain, snow, clouds and wind", s.effects) { set(s.copy(effects = it)) }
+    if (s.effects) Toggle("Make it move", "Only while you see the Home screen", s.moving) { set(s.copy(moving = it)) }
+    Toggle("Sunrise and sunset", "When the widget is two rows high", s.sunTimes) { set(s.copy(sunTimes = it)) }
+    Toggle("Time difference", null, s.difference) { set(s.copy(difference = it)) }
 }

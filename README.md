@@ -2,10 +2,10 @@
 
 Two Home screen widgets for a Pixel phone, with one settings app:
 
-- **Big clock**: two time zones, see-through, eight fonts.
+- **Big clock**: two time zones, see-through, eight fonts, or a panel for each city in the colors of its sky, with a moving sky and the weather.
 - **Fitbit today**: steps, heart rate, distance, calories and floors, read from Health Connect.
 
-The app has no internet permission. Health numbers stay on the phone.
+Health numbers stay on the phone. The app goes online only for the clock's weather and the city search ([Open-Meteo](https://open-meteo.com)), and sends only a city's coordinates or the letters typed.
 
 **Install:** open [the newest release](../../releases/latest) on the phone, download `pixel-widgets.apk` and open it.
 

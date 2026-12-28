@@ -137,7 +137,7 @@ fun HomeContent(
             }
         }
         Text(
-            "Your health numbers stay on this phone. The app has no internet access. It reads steps, distance, floors, " +
+            "Your health numbers stay on this phone. The app goes online only for the clock's weather and city search, from Open-Meteo.com, and sends only the city. It reads steps, distance, floors, " +
                 "calories, heart rate and sleep only to show them on the widget.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

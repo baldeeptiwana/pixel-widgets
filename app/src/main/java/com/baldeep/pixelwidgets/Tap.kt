@@ -15,7 +15,7 @@ object Tap {
 
     fun label(ctx: Context, tap: String): String = when (tap) {
         ALARMS -> "Alarms"
-        REFRESH -> "Refresh the numbers"
+        REFRESH -> "Refresh now"
         HEALTH -> "Google Health"
         SETTINGS -> "Pixel Widgets settings"
         else -> try {

@@ -44,9 +44,9 @@ class PicturesTest {
         AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WidgetPreview(Kind.FIT, Style.fit, day, 360f, 92f)
             WidgetPreview(Kind.FIT, Style.fit, day, 360f, 190f)
-            WidgetPreview(Kind.FIT, presets(Kind.FIT)[0].apply(Style.fit), day, 360f, 92f)
-            WidgetPreview(Kind.FIT, presets(Kind.FIT)[2].apply(Style.fit).copy(font = WidgetFont.FREDOKA), day.copy(steps = 12345, totalKcal = 12876.0), 360f, 60f)
-            WidgetPreview(Kind.FIT, presets(Kind.FIT)[4].apply(Style.fit).copy(stats = Stat.entries), FitData(day.day, 0), 300f, 92f, 1)
+            WidgetPreview(Kind.FIT, presets(Kind.FIT)[1].apply(Style.fit), day, 360f, 92f)
+            WidgetPreview(Kind.FIT, presets(Kind.FIT)[3].apply(Style.fit).copy(font = WidgetFont.FREDOKA), day.copy(steps = 12345, totalKcal = 12876.0), 360f, 60f)
+            WidgetPreview(Kind.FIT, presets(Kind.FIT)[5].apply(Style.fit).copy(stats = Stat.entries), FitData(day.day, 0), 300f, 92f, 1)
             WidgetPreview(Kind.FIT, Style.fit.copy(stats = Stat.entries), day, 360f, 200f)
             WidgetPreview(Kind.FIT, Style.fit.copy(stats = listOf(Stat.DISTANCE, Stat.SLEEP, Stat.RESTING)), day, 360f, 92f)
             WidgetPreview(Kind.FIT, Style.fit.copy(showHeart = false), null, 170f, 92f, 2)
@@ -58,11 +58,75 @@ class PicturesTest {
         AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WidgetPreview(Kind.CLOCK, Style.clock, day, 360f, 92f)
             WidgetPreview(Kind.CLOCK, Style.clock.copy(layout = ClockLayout.BIG, font = WidgetFont.ANTON), day, 360f, 92f, 1)
-            WidgetPreview(Kind.CLOCK, presets(Kind.CLOCK)[1].apply(Style.clock).copy(font = WidgetFont.FREDOKA), day, 360f, 92f)
+            WidgetPreview(Kind.CLOCK, presets(Kind.CLOCK)[2].apply(Style.clock).copy(font = WidgetFont.FREDOKA), day, 360f, 92f)
             WidgetPreview(Kind.CLOCK, Style.clock.copy(layout = ClockLayout.STACK, font = WidgetFont.GOOGLE, hours = 24), day, 360f, 190f)
             WidgetPreview(Kind.CLOCK, Style.clock.copy(layout = ClockLayout.SOLO, font = WidgetFont.SERIF), day, 360f, 92f)
             WidgetPreview(Kind.CLOCK, Style.clock.copy(font = WidgetFont.BEBAS), day, 360f, 60f, 1)
         } } }
+    }
+
+    private fun <T> under(one: Int, two: Int, wind: Double = 6.0, draw: () -> T): T {
+        Weather.sample = { if (it.name == "Patiala") Reading(two, 12.4, wind) else Reading(one, 21.6, wind) }
+        try { return draw() } finally { Weather.sample = null }
+    }
+
+    @Test
+    fun sunIsRight() {
+        // Gainesville on 28 December 2026: about 7:22 and 17:38 in New York time
+        val (rise, set) = Sky.sun(java.time.LocalDate.of(2026, 12, 28).toEpochDay(), 29.65, -82.32)!!
+        val zone = java.time.ZoneId.of("America/New_York")
+        fun minutes(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalTime().toSecondOfDay() / 60
+        org.junit.Assert.assertTrue(kotlin.math.abs(minutes(rise) - (7 * 60 + 22)) <= 4)
+        org.junit.Assert.assertTrue(kotlin.math.abs(minutes(set) - (17 * 60 + 38)) <= 4)
+    }
+
+    @Test
+    fun oldClockKeepsItsCity() {
+        val old = Style.fromJson("""{"zone1":"Europe/London","name1":"London"}""", Style.clock)
+        assertEquals(null, old.lat1)
+        assertEquals(30.34, old.lat2!!, 0.0)
+    }
+
+    @Test
+    fun sky() {
+        val s = Style.clock.withSky()
+        val shots = listOf(
+            listOf(Triple(s, 0 to 0, 92f), Triple(s.copy(words = true, drawing = true), 2 to 61, 92f), Triple(s.copy(font = WidgetFont.ANTON, difference = true), 65 to 75, 92f),
+                Triple(s.copy(drawing = true, tempPlace = Place.BOTTOM_LEFT, tempSize = 40, words = true, sunTimes = true, difference = true), 95 to 3, 190f),
+                Triple(s.copy(cardOpacity = 0, shadow = true, layout = ClockLayout.BIG), 1 to 0, 92f), Triple(s.copy(layout = ClockLayout.SOLO, font = WidgetFont.SERIF, words = true), 45 to 0, 92f)),
+            listOf(Triple(s.copy(tempPlace = Place.BOTTOM_RIGHT, drawing = true, tempSize = 40), 0 to 71, 300f), Triple(s.copy(layout = ClockLayout.STACK, tempPlace = Place.UNDER), 63 to 0, 190f),
+                Triple(s.copy(hours = 24, weather = false), 0 to 0, 60f)),
+        )
+        shots.forEachIndexed { n, list ->
+            captureRoboImage("build/pictures/sky-$n.png") {
+                AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    list.forEach { (style, codes, h) ->
+                        // Kept apart by the city, as all of them are drawn after this loop
+                        Weather.sample = null
+                        androidx.compose.runtime.key(codes) { SkyShot(style, codes, h) }
+                    }
+                } } }
+            }
+        }
+        Weather.sample = null
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun SkyShot(style: Style, codes: Pair<Int, Int>, h: Float) {
+        // The name carries the code, so that each picture has its own weather
+        Weather.sample = { c -> Reading(c.lat!!.toInt(), if (c.name == "Patiala") 12.4 else 21.6, c.lon!!) }
+        val wind = if (codes.first == 2) 34.0 else 14.0
+        WidgetPreview(Kind.CLOCK, style.copy(lat1 = codes.first + 0.5, lon1 = wind, lat2 = codes.second + 0.5, lon2 = wind), day, 360f, h)
+    }
+
+    @Test
+    fun fitUnderTheSky() = under(0, 0) {
+        captureRoboImage("build/pictures/fit-sky.png") { AppTheme { Surface { WidgetPreview(Kind.FIT, Style.fit.withSky(), day, 360f, 92f, 1) } } }
+    }
+
+    @Test
+    fun editorWeather() = under(2, 0) {
+        captureRoboImage("build/pictures/editor-weather.png") { AppTheme { Surface { Editor(Kind.CLOCK, Style.clock.withSky(), day, 360f, 92f, true, 2, {}, {}) } } }
     }
 
     @Test

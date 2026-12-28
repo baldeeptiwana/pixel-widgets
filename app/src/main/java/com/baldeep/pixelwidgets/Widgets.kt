@@ -30,6 +30,7 @@ import kotlin.math.roundToInt
 
 object ClockViews {
     fun build(ctx: Context, s: Style, w: Float, h: Float): RemoteViews {
+        if (s.scheme == Scheme.SKY) return SkyClock(ctx, s, w, h).build()
         val pal = palette(ctx, s)
         val root = RemoteViews(ctx.packageName, R.layout.clock_root)
         root.setImageViewBitmap(R.id.bg, card(ctx, s, pal, w, h))
@@ -115,12 +116,12 @@ object ClockViews {
     private fun px(ctx: Context, dp: Float) = (dp * ctx.resources.displayMetrics.density).roundToInt()
 
     /** Room round the digits for their shadow, in dp. */
-    private const val EDGE = 3f
+    const val EDGE = 3f
 
     /** For a text size of 1: the height of a digit, and the font's empty room above and below it. */
-    private class Face(val paint: Paint, val digit: Float, val above: Float, val below: Float)
+    class Face(val paint: Paint, val digit: Float, val above: Float, val below: Float)
 
-    private fun face(ctx: Context, s: Style, weight: Int): Face {
+    fun face(ctx: Context, s: Style, weight: Int): Face {
         val p = Paint().apply {
             typeface = ctx.resources.getFont(s.font.fonts[weight])
             fontFeatureSettings = "tnum"
@@ -200,8 +201,15 @@ object Widgets {
         )
     }
 
-    suspend fun refresh(ctx: Context) {
+    /** [weatherAge]: how old, in minutes, the weather may be before it is fetched anew. */
+    suspend fun refresh(ctx: Context, weatherAge: Int = 25) {
         Health.refresh(ctx)
+        val skies = Kind.entries.flatMap { k -> ids(ctx, k).map { k to Styles.load(ctx, k, it) } }
+            .filter { (_, s) -> s.scheme == Scheme.SKY && s.weather }
+        val cities = skies.flatMap { (k, s) -> if (k == Kind.FIT || s.layout == ClockLayout.SOLO) listOf(s.city1) else listOf(s.city1, s.city2) }
+        updateAll(ctx)
+        if (cities.isEmpty()) return
+        Weather.refresh(ctx, cities, weatherAge * 60_000L)
         updateAll(ctx)
     }
 }
@@ -215,14 +223,14 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
 
 /** A tap on the Fitbit widget. */
 class RefreshReceiver : BroadcastReceiver() {
-    override fun onReceive(ctx: Context, intent: Intent) = inBackground(ctx.applicationContext)
+    override fun onReceive(ctx: Context, intent: Intent) = inBackground(ctx.applicationContext, 1)
 }
 
-private fun BroadcastReceiver.inBackground(ctx: Context) {
+private fun BroadcastReceiver.inBackground(ctx: Context, weatherAge: Int = 25) {
     val pending = goAsync()
     CoroutineScope(Dispatchers.Default).launch {
         try {
-            withTimeoutOrNull(8000) { Widgets.refresh(ctx) }
+            withTimeoutOrNull(8000) { Widgets.refresh(ctx, weatherAge) }
         } finally {
             pending?.finish()
         }
@@ -233,7 +241,7 @@ abstract class BaseProvider(private val kind: Kind) : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) {
         ids.forEach { Widgets.update(ctx, kind, it) }
         Widgets.schedule(ctx)
-        if (kind == Kind.FIT) inBackground(ctx.applicationContext)
+        inBackground(ctx.applicationContext)
     }
 
     override fun onAppWidgetOptionsChanged(ctx: Context, manager: AppWidgetManager, id: Int, options: Bundle) =

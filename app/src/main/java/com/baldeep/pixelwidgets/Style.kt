@@ -12,8 +12,12 @@ enum class ClockLayout(val label: String) {
 }
 
 enum class Scheme(val label: String) {
-    WALLPAPER("Wallpaper"), ICE("Ice"), SAND("Sand"), MINT("Mint"), ROSE("Rose"),
+    SKY("Sky"), WALLPAPER("Wallpaper"), ICE("Ice"), SAND("Sand"), MINT("Mint"), ROSE("Rose"),
     WHITE("White"), NIGHT("Night"), OLIVE("Forest"), CUSTOM("Custom")
+}
+
+enum class Place(val label: String) {
+    TOP("Top right"), BOTTOM_LEFT("Bottom left"), BOTTOM_RIGHT("Bottom right"), UNDER("Under the time"), HIDDEN("Hidden")
 }
 
 enum class Stat(val label: String, val icon: Int) {
@@ -43,12 +47,27 @@ data class Style(
     val layout: ClockLayout = ClockLayout.DUO,
     val name1: String = "Gainesville",
     val zone1: String = "America/New_York",
+    val lat1: Double? = 29.65,
+    val lon1: Double? = -82.32,
     val name2: String = "Patiala",
     val zone2: String = "Asia/Kolkata",
+    val lat2: Double? = 30.34,
+    val lon2: Double? = 76.39,
     /** 0 follows the phone, else 12 or 24 */
     val hours: Int = 0,
     val showNames: Boolean = true,
     val showDate: Boolean = true,
+    // The clock's weather, on the sky look
+    val weather: Boolean = true,
+    val fahrenheit: Boolean = true,
+    val tempPlace: Place = Place.TOP,
+    val tempSize: Int = 28,
+    val words: Boolean = false,
+    val drawing: Boolean = false,
+    val effects: Boolean = true,
+    val moving: Boolean = true,
+    val sunTimes: Boolean = false,
+    val difference: Boolean = false,
     // Fitbit
     val goal: Int = 10000,
     val miles: Boolean = true,
@@ -61,6 +80,9 @@ data class Style(
     val tapSteps: String = Tap.REFRESH,
     val tapRest: String = Tap.HEALTH,
 ) {
+    val city1 get() = City(name1, zone1, lat1, lon1)
+    val city2 get() = City(name2, zone2, lat2, lon2)
+
     /** This style with the colors, font and shape of [other]. What it shows stays. */
     fun withLook(other: Style) = copy(
         scheme = other.scheme, customColor = other.customColor, cardOpacity = other.cardOpacity,
@@ -77,6 +99,11 @@ data class Style(
         put("hours", hours); put("showNames", showNames); put("showDate", showDate)
         put("goal", goal); put("miles", miles); put("stats", stats.joinToString(",") { it.name })
         put("showHeart", showHeart); put("showWeek", showWeek)
+        lat1?.let { put("lat1", it) }; lon1?.let { put("lon1", it) }
+        lat2?.let { put("lat2", it) }; lon2?.let { put("lon2", it) }
+        put("weather", weather); put("fahrenheit", fahrenheit); put("tempPlace", tempPlace.name); put("tempSize", tempSize)
+        put("words", words); put("drawing", drawing); put("effects", effects); put("moving", moving)
+        put("sunTimes", sunTimes); put("difference", difference)
         put("showTime", showTime); put("tapClock", tapClock); put("tapSteps", tapSteps); put("tapRest", tapRest)
     }.toString()
 
@@ -91,6 +118,9 @@ data class Style(
 
         fun fromJson(text: String, d: Style): Style = try {
             val o = JSONObject(text)
+            // Styles saved before the weather came have a zone, but no coordinates
+            fun at(k: String, zone: String, home: String, d: Double?) =
+                if (o.has(k)) o.getDouble(k) else if (o.optString(zone, home) == home) d else null
             Style(
                 scheme = pick(o.optString("scheme"), d.scheme),
                 customColor = o.optInt("customColor", d.customColor),
@@ -105,6 +135,20 @@ data class Style(
                 layout = pick(o.optString("layout"), d.layout),
                 name1 = o.optString("name1", d.name1),
                 zone1 = o.optString("zone1", d.zone1),
+                lat1 = at("lat1", "zone1", d.zone1, d.lat1),
+                lon1 = at("lon1", "zone1", d.zone1, d.lon1),
+                lat2 = at("lat2", "zone2", d.zone2, d.lat2),
+                lon2 = at("lon2", "zone2", d.zone2, d.lon2),
+                weather = o.optBoolean("weather", d.weather),
+                fahrenheit = o.optBoolean("fahrenheit", d.fahrenheit),
+                tempPlace = pick(o.optString("tempPlace"), d.tempPlace),
+                tempSize = o.optInt("tempSize", d.tempSize),
+                words = o.optBoolean("words", d.words),
+                drawing = o.optBoolean("drawing", d.drawing),
+                effects = o.optBoolean("effects", d.effects),
+                moving = o.optBoolean("moving", d.moving),
+                sunTimes = o.optBoolean("sunTimes", d.sunTimes),
+                difference = o.optBoolean("difference", d.difference),
                 name2 = o.optString("name2", d.name2),
                 zone2 = o.optString("zone2", d.zone2),
                 hours = o.optInt("hours", d.hours),
@@ -130,12 +174,16 @@ data class Style(
 data class Preset(val label: String, val apply: (Style) -> Style)
 
 fun presets(kind: Kind): List<Preset> = listOf(
+    Preset("Day and night") { it.withSky() },
     Preset("Invisible") { it.copy(cardOpacity = 0, pillOpacity = if (kind == Kind.FIT) 0 else it.pillOpacity, ink = Color.WHITE, shadow = true) },
     Preset("Ice cards") { it.copy(scheme = Scheme.ICE, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false, corner = 26) },
     Preset("Glass") { it.copy(scheme = Scheme.WHITE, cardOpacity = 22, pillOpacity = 45, ink = Color.WHITE, shadow = true, corner = 28) },
     Preset("Wallpaper") { it.copy(scheme = Scheme.WALLPAPER, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false) },
     Preset("Night") { it.copy(scheme = Scheme.NIGHT, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false) },
 )
+
+/** The sky look: yellow by day, black by night, and the color of the weather. */
+fun Style.withSky() = copy(scheme = Scheme.SKY, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false)
 
 /** Saved styles: one for each placed widget, and one per kind that a new widget starts with. */
 object Styles {
@@ -190,6 +238,7 @@ private fun isLight(c: Int) = Color.luminance(c) > 0.36f
 fun cardColor(ctx: Context, s: Style): Int {
     val night = ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     return when (s.scheme) {
+        Scheme.SKY -> Sky.over(ctx, s.city1, s.weather).colors.a
         Scheme.WALLPAPER -> ctx.getColor(if (night) android.R.color.system_accent1_800 else android.R.color.system_accent1_100)
         Scheme.ICE -> 0xFFCBE5ED.toInt()
         Scheme.SAND -> 0xFFF3E3C8.toInt()
