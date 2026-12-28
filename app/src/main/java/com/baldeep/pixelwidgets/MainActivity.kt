@@ -43,6 +43,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import java.util.Date
 
@@ -78,6 +79,7 @@ private fun Home() {
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         visit++
+        Updates.check(ctx, asked = false)
         scope.launch {
             granted = Health.granted(ctx) ?: granted
             Widgets.refresh(ctx)
@@ -93,6 +95,7 @@ private fun Home() {
     }
     val placed = remember(visit) { Kind.entries.flatMap { k -> Widgets.ids(ctx, k).map { k to it } } }
     val data = remember(visit) { Health.saved(ctx) }
+    val update by Updates.state.collectAsStateWithLifecycle()
     HomeContent(
         granted = granted,
         data = data,
@@ -107,6 +110,14 @@ private fun Home() {
         others = remember(visit) { Health.others(ctx) },
         failure = remember(visit) { Health.failure(ctx) },
         gaps = remember(visit) { data?.let { Health.gaps(ctx, it) } ?: emptyList() },
+        update = {
+            UpdateCard(
+                update, remember { Updates.installed(ctx).second }, remember(visit) { Updates.mayInstall(ctx) },
+                onCheck = { Updates.check(ctx, asked = true) },
+                onAllow = { ctx.startActivity(Updates.permission(ctx)) },
+                onUpdate = { Updates.install(ctx, it) },
+            )
+        },
     )
 }
 
@@ -121,6 +132,7 @@ fun HomeContent(
     others: List<String> = emptyList(),
     failure: String? = null,
     gaps: List<Pair<String, Boolean>> = emptyList(),
+    update: @Composable () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     Column(
@@ -128,6 +140,7 @@ fun HomeContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Pixel Widgets", style = MaterialTheme.typography.headlineLarge)
+        update()
         // What needs the person comes first, and what works stands at the end
         val connected = granted != null && granted.containsAll(Health.permissions) && failure == null
         if (!connected) HealthCard(granted, data, failure, onConnect, onAsk)
@@ -159,7 +172,7 @@ fun HomeContent(
             HealthCard(granted, data, failure, onConnect, onAsk)
         }
         Text(
-            "Your health numbers stay on this phone. The app goes online only for the clock's weather and city search, from Open-Meteo.com, and sends only the city. It reads steps, distance, floors, " +
+            "Your health numbers stay on this phone. The app goes online only for the clock's weather and city search, from Open-Meteo.com, where it sends only the city, and to look for its own updates on GitHub.com. It reads steps, distance, floors, " +
                 "calories, heart rate, its variability, breathing rate and sleep only to show them on the widget.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

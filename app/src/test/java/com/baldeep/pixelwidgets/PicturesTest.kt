@@ -489,4 +489,26 @@ class PicturesTest {
     fun editorClocks() = captureRoboImage("build/pictures/editor-clocks.png") {
         AppTheme { Surface { Editor(Kind.CLOCK, Style.clock, day, 360f, 92f, true, 1, {}, {}) } }
     }
+
+    private val newer = Release(25, "1.25", "", 26_426_712, "")
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun updateStates() = captureRoboImage("build/pictures/update-states.png") {
+        val r = newer
+        AppTheme { Surface { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            listOf(
+                UpdateState.Newest to true, UpdateState.Checking to true, UpdateState.Unknown(true) to true, UpdateState.Ready(r) to false,
+                UpdateState.Ready(r) to true, UpdateState.Loading(r, 0.43f) to true, UpdateState.Installing(r, asked = true) to true,
+            ).forEach { (s, ok) -> UpdateCard(s, "1.24", ok, {}, {}, {}) }
+        } } }
+    }
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun updateOnTheFirstScreen() = captureRoboImage("build/pictures/update-home.png") {
+        AppTheme { Surface { HomeContent(Health.permissions, FitData.sample, listOf(Kind.CLOCK to 901), {}, {}, update = {
+            UpdateCard(UpdateState.Ready(newer), "1.24", true, {}, {}, {})
+        }) } }
+    }
 }
