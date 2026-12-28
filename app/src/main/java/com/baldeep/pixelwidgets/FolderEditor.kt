@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -116,13 +117,14 @@ fun AppsTab(s: Style, set: (Style) -> Unit) {
 }
 
 @Composable
-private fun AppIcon(s: Style, id: String) {
+fun AppIcon(s: Style, id: String, size: Dp = 44.dp) {
     val ctx = LocalContext.current
-    val look = listOf(s.iconColors, s.iconBack, s.iconFront, s.iconShape)
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    val look = listOf(px, s.iconColors, s.iconBack, s.iconFront, s.iconShape)
     val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, look) {
-        value = withContext(Dispatchers.Default) { FolderIcon.draw(ctx, s, id, 132).asImageBitmap() }
+        value = withContext(Dispatchers.Default) { FolderIcon.draw(ctx, s, id, px).asImageBitmap() }
     }
-    Box(Modifier.size(44.dp)) { picture?.let { Image(it, null, Modifier.size(44.dp)) } }
+    Box(Modifier.size(size)) { picture?.let { Image(it, null, Modifier.size(size)) } }
 }
 
 @Composable
@@ -171,4 +173,5 @@ fun FolderIcons(s: Style, set: (Style) -> Unit) {
     Group("Icon shape") { Chips(IconShape.entries, { it.label }, { s.iconShape == it }) { set(s.copy(iconShape = it)) } }
     Slide("Icon size", s.iconSize, 36..64, { "$it" }) { set(s.copy(iconSize = it)) }
     Toggle("App names", "Needs a folder at least two apps wide", s.appNames) { set(s.copy(appNames = it)) }
+    Toggle("Plus button", "Last in the folder. Opens your apps over the Home screen, to drag in or tap.", s.plus) { set(s.copy(plus = it)) }
 }

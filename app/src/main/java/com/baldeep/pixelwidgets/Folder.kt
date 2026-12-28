@@ -67,12 +67,12 @@ object FolderViews {
             root.setInt(R.id.empty, "setColorFilter", pal.ink)
             root.setViewLayoutWidth(R.id.empty, side, TypedValue.COMPLEX_UNIT_DIP)
             root.setViewLayoutHeight(R.id.empty, side, TypedValue.COMPLEX_UNIT_DIP)
-            val edit = Intent(ctx, EditActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val edit = Intent(ctx, FolderPanelActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             root.setOnClickPendingIntent(R.id.empty, PendingIntent.getActivity(ctx, id, edit, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             return root
         }
 
-        val plan = FolderPlan.of(s, apps.size, w, h)
+        val plan = FolderPlan.of(s, apps.size + if (s.plus) 1 else 0, w, h)
         fun px(dp: Float) = (dp * density).toInt()
         root.setInt(R.id.grid, "setNumColumns", plan.columns)
         root.setInt(R.id.grid, "setVerticalSpacing", px(plan.gap))
@@ -80,13 +80,21 @@ object FolderViews {
 
         // Android drops a widget whose pictures take too much, so many apps make for slightly softer icons
         val cell = if (plan.names) (w - 2 * FolderPlan.SIDE) / plan.columns else s.iconSize.toFloat()
-        val bytes = apps.size * cell * plan.rowHeight * density * density * 4
+        val bytes = (apps.size + 1) * cell * plan.rowHeight * density * density * 4
         val sharp = min(1f, sqrt(Ticker.room(ctx) * 0.6f / bytes))
         val pen = Pen(ctx, s)
         val items = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1).setHasStableIds(true)
-        apps.forEach { app ->
+        fun add(id: String, name: String, draw: (android.graphics.Canvas) -> Unit) {
             val picture = pen.bitmap(cell, plan.rowHeight, sharp)
-            val c = pen.canvas(picture, sharp)
+            draw(pen.canvas(picture, sharp))
+            val item = RemoteViews(ctx.packageName, R.layout.folder_item)
+            item.setImageViewBitmap(R.id.app, picture)
+            item.setViewLayoutHeight(R.id.app, plan.rowHeight, TypedValue.COMPLEX_UNIT_DIP)
+            item.setContentDescription(R.id.app, name)
+            item.setOnClickFillInIntent(R.id.app, Intent().putExtra(OpenActivity.APP, id))
+            items.addItem(id.hashCode().toLong(), item)
+        }
+        apps.forEach { app -> add(app.id, app.name) { c ->
             val icon = FolderIcon.draw(ctx, s, app.id, px(s.iconSize.toFloat()))
             val x = (cell - s.iconSize) / 2
             c.drawBitmap(icon, null, android.graphics.RectF(x, 0f, x + s.iconSize, s.iconSize.toFloat()), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
@@ -95,18 +103,26 @@ object FolderViews {
                 val name = shorten(app.name) { pen.width(it, s.weight, size) <= cell - 4f }
                 pen.text(c, name, (cell - pen.width(name, s.weight, size)) / 2, s.iconSize + 14f, size, pal.ink, s.weight)
             }
-            val item = RemoteViews(ctx.packageName, R.layout.folder_item)
-            item.setImageViewBitmap(R.id.app, picture)
-            item.setViewLayoutHeight(R.id.app, plan.rowHeight, TypedValue.COMPLEX_UNIT_DIP)
-            item.setContentDescription(R.id.app, app.name)
-            item.setOnClickFillInIntent(R.id.app, Intent().putExtra(OpenActivity.APP, app.id))
-            items.addItem(app.id.hashCode().toLong(), item)
-        }
+        } }
+        if (s.plus) add(OpenActivity.PLUS, ctx.getString(R.string.folder_empty)) { plus(it, cell / 2, s.iconSize.toFloat(), pal.soft) }
         root.setRemoteAdapter(R.id.grid, items.build())
         // Each item adds its app to this, so it must be mutable. It names the one activity that it can start.
-        val open = Intent(ctx, OpenActivity::class.java).setData(Uri.parse("folder:$id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        val open = Intent(ctx, OpenActivity::class.java).setData(Uri.parse("folder:$id")).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         root.setPendingIntentTemplate(R.id.grid, PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         return root
+    }
+
+    /** A plus in a dashed ring, in the middle of an icon's place. */
+    private fun plus(c: android.graphics.Canvas, x: Float, size: Float, color: Int) {
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color; style = android.graphics.Paint.Style.STROKE; strokeWidth = 2f; strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        val arm = size * 0.16f
+        c.drawLine(x - arm, size / 2, x + arm, size / 2, p)
+        c.drawLine(x, size / 2 - arm, x, size / 2 + arm, p)
+        val r = size * 0.42f
+        val dash = (2 * Math.PI * r / 24).toFloat()
+        c.drawCircle(x, size / 2, r, p.apply { pathEffect = android.graphics.DashPathEffect(floatArrayOf(dash, dash), 0f) })
     }
 
     fun shorten(name: String, fits: (String) -> Boolean): String {
@@ -132,6 +148,13 @@ object FolderViews {
 class OpenActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getStringExtra(APP) == PLUS) {
+            startActivity(
+                Intent(this, FolderPanelActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).also { it.sourceBounds = intent.sourceBounds }
+            )
+            return finish()
+        }
         val app = intent.getStringExtra(APP)?.let { ComponentName.unflattenFromString(it) }
         // Only what the phone's app list has
         if (app != null) try {
@@ -147,5 +170,9 @@ class OpenActivity : Activity() {
         finish()
     }
 
-    companion object { const val APP = "app" }
+    companion object {
+        const val APP = "app"
+        /** In place of an app: the plus at the folder's end. */
+        const val PLUS = "+"
+    }
 }

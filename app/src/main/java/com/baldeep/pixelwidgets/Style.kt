@@ -145,6 +145,7 @@ data class Style(
     val iconShape: IconShape = IconShape.CLOVER,
     val iconSize: Int = 50,
     val appNames: Boolean = false,
+    val plus: Boolean = true,
 ) {
     val city1 get() = City(name1, zone1, lat1, lon1)
     val city2 get() = City(name2, zone2, lat2, lon2)
@@ -179,7 +180,7 @@ data class Style(
         put("tone", tone.name); put("details", details.joinToString(",") { it.name }); put("dayBar", dayBar)
         put("showTime", showTime); put("tapClock", tapClock); put("tapSteps", tapSteps); put("tapRest", tapRest)
         put("apps", JSONArray(apps)); put("iconColors", iconColors.name); put("iconBack", iconBack); put("iconFront", iconFront)
-        put("iconShape", iconShape.name); put("iconSize", iconSize); put("appNames", appNames)
+        put("iconShape", iconShape.name); put("iconSize", iconSize); put("appNames", appNames); put("plus", plus)
     }.toString()
 
     companion object {
@@ -260,6 +261,7 @@ data class Style(
                 iconShape = pick(o.optString("iconShape"), d.iconShape),
                 iconSize = o.optInt("iconSize", d.iconSize).coerceIn(32, 72),
                 appNames = o.optBoolean("appNames", d.appNames),
+                plus = o.optBoolean("plus", d.plus),
             ).let { if (o.optInt("version", 1) < 3) it.copy(name1 = it.city1.ownName(), name2 = it.city2.ownName()) else it }
         } catch (e: org.json.JSONException) {
             d

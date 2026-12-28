@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Only for the clock's weather and the city search. No health number is ever sent. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -17,6 +18,9 @@
     <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
     <uses-permission android:name="android.permission.health.READ_RESPIRATORY_RATE" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+
+    <!-- Only if the person turns on Usage access: to list the most used apps first. It stays on the phone. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
     <queries>
         <!-- For the list of apps that a tap can open -->
@@ -72,6 +76,14 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/folder_info" />
         </receiver>
+        <!-- Lies over the Home screen, to fill the folder -->
+        <activity
+            android:name=".FolderPanelActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=".panel"
+            android:theme="@style/PanelTheme"
+            android:windowSoftInputMode="adjustNothing" />
         <!-- Between a tap in the folder and the app that it opens -->
         <activity
             android:name=".OpenActivity"

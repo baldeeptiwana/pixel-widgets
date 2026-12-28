@@ -48,7 +48,7 @@ class FolderTest {
     private val ctx get() = ApplicationProvider.getApplicationContext<Context>()
 
     /** Puts [n] apps on the phone. By turns: with a one-color icon, without one, with an old icon that has a shape of its own. */
-    private fun install(n: Int): List<String> {
+    fun install(n: Int): List<String> {
         val pm = shadowOf(ctx.packageManager)
         val drawings = listOf(R.drawable.ic_steps, R.drawable.ic_heart, R.drawable.ic_sleep, R.drawable.ic_distance, R.drawable.ic_active, R.drawable.ic_floors, R.drawable.ic_clock)
         val grounds = listOf(0xFFC5402F, 0xFF2E7D4F, 0xFFFFFFFF, 0xFF2563C9, 0xFF1F2937, 0xFFFFC107).map { it.toInt() }
@@ -96,7 +96,7 @@ class FolderTest {
 
     @Test
     fun settingsSurviveSaving() {
-        val s = Style.folder.copy(apps = listOf("b/.B", "a/.A"), iconColors = IconColors.CUSTOM, iconBack = 0xFF123456.toInt(), iconFront = FROM_WALLPAPER, iconShape = IconShape.CIRCLE, iconSize = 60, appNames = true)
+        val s = Style.folder.copy(apps = listOf("b/.B", "a/.A"), iconColors = IconColors.CUSTOM, iconBack = 0xFF123456.toInt(), iconFront = FROM_WALLPAPER, iconShape = IconShape.CIRCLE, iconSize = 60, appNames = true, plus = false)
         assertEquals(s, Style.fromJson(s.toJson(), Style.folder))
         Setups.save(ctx, Kind.FOLDER, "Mine", s)
         assertEquals(listOf(s), Setups.all(ctx, Kind.FOLDER).map { it.style })
@@ -142,7 +142,7 @@ class FolderTest {
         val v = show(Style.folder.copy(apps = listOf("com.gone/.Main") + apps), 67.5f, 414f)
         val grid = all(v).filterIsInstance<GridView>().single()
         assertEquals(1, grid.numColumns)
-        assertEquals(18, grid.adapter.count)
+        assertEquals(19, grid.adapter.count) // with the plus
         assertTrue(grid.childCount in 6..8)
         assertTrue(grid.canScrollVertically(1))
         assertTrue(all(v).none { it is TextView })
@@ -210,6 +210,7 @@ class FolderTest {
                 listOf(67.5f to 220f, 145f to 202f, 222f to 202f).forEach { (w, h) -> Column(Modifier.width(120.dp)) { WidgetPreview(Kind.FOLDER, s, null, w, h, 1) } }
             }
             WidgetPreview(Kind.FOLDER, s, null, 300f, 96f, 1)
+            WidgetPreview(Kind.FOLDER, s.copy(apps = s.apps.take(5)), null, 222f, 202f, 1)
             WidgetPreview(Kind.FOLDER, s.copy(appNames = true), null, 300f, 202f, 1)
         } } } }
         captureRoboImage("build/pictures/folder-colors.png") { AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
