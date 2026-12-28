@@ -82,11 +82,13 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
         val ink = inkOver(p) ?: k.ink
         val soft = inkOver(p)?.let { alpha(it, 0.92f) } ?: k.soft
         val pad = if (min(p.r.width(), p.r.height()) < 110) 12f else 18f
-        val padV = if (p.r.height() < 110) 9f else 16f
+        val padV = if (p.r.height() < 80) 6f else if (p.r.height() < 110) 8f else 16f
         val x = p.r.left + pad
         val iw = p.r.width() - 2 * pad
         val ih = p.r.height() - 2 * padV
         val low = ih < 112
+        // Too low for a third line: AM or PM joins the name
+        val flat = ih < 58
         val zone = p.city.zone
 
         val col = RemoteViews(ctx.packageName, if (beside) R.layout.sky_col else R.layout.sky_col_tall)
@@ -107,7 +109,7 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
         if (top) topSize = min(min(s.tempSize.toFloat(), if (low) nameSize * 1.3f else 56f), max(10f, (iw - min(nameW, iw * 0.6f) - iconW - 8f) / width(temp!!, bold, 1f)))
         val nameFit = if (name.isEmpty()) 0f else fit(name, plain, nameSize, iw - (if (top) width(temp!!, bold, topSize) + 8f else 0f) - iconW)
         val rowH = max(if (name.isEmpty()) 0f else tall(plain, nameSize), if (topSize > 0) topSize * 0.95f else 0f)
-        if (rowH > 0) col.addView(R.id.col, piece("'" + name.replace("'", "''") + "'", zone, max(nameFit, 1f), ink, plain).also {
+        if (rowH > 0) col.addView(R.id.col, piece("'" + name.replace("'", "''") + "'" + if (flat && !is24) " a" else "", zone, max(nameFit, 1f), ink, plain).also {
             it.setViewPadding(R.id.tc, 0, px(rowH - tall(plain, max(nameFit, 1f))), 0, 0)
         })
         val base = p.r.top + padV + rowH - descent(plain, nameSize)
@@ -116,14 +118,14 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
 
         // The line under the time
         val parts = mutableListOf<String>()
-        if (!is24) parts += "a"
-        if (s.showDate) parts += "EEE d"
+        if (!is24 && !flat) parts += "a"
+        if (s.showDate && !flat) parts += "EEE d"
         val quoted = mutableListOf<String>()
-        if (s.words) p.sky.words?.let { quoted += it }
-        if (s.difference && index == 1) quoted += ahead()
+        if (s.words && !flat) p.sky.words?.let { quoted += it }
+        if (s.difference && !flat && index == 1) quoted += ahead()
         val oneLine = low || quoted.isEmpty()
         val shown = parts + if (oneLine) quoted.map { "'$it'" } else emptyList()
-        val sample = (listOfNotNull("PM".takeIf { !is24 }, "Wed 28".takeIf { s.showDate }) + if (oneLine) quoted else emptyList()).joinToString(" · ")
+        val sample = (listOfNotNull("PM".takeIf { "a" in parts }, "Wed 28".takeIf { "EEE d" in parts }) + if (oneLine) quoted else emptyList()).joinToString(" · ")
         val dateSize = if (shown.isEmpty()) 0f else fit(sample, plain, nameSize * 0.95f, iw)
         val dateH = if (shown.isEmpty()) 0f else tall(plain, dateSize)
 
@@ -205,7 +207,9 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
         Bitmap.createBitmap(max(1, (w * density * sharp).roundToInt()), max(1, (h * density * sharp).roundToInt()), Bitmap.Config.ARGB_8888)
 
     private fun canvas(b: Bitmap, sharp: Float) = Canvas(b).apply {
-        scale(density * sharp, density * sharp)
+        // Not plain "density": a Canvas has one of its own
+        val k = this@SkyClock.density * sharp
+        scale(k, k)
         val q = min(s.corner.toFloat(), h / 2)
         clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w, h), q, q, Path.Direction.CW) })
     }
