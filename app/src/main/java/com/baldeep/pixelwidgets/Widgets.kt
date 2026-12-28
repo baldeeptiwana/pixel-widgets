@@ -54,6 +54,8 @@ object ClockViews {
         val plain = min(s.weight, 1)
         val soft = if (s.shadow) alpha(pal.ink, 0.94f) else pal.soft
         val gap = 5f
+        // Both captions take the size that the longer name needs
+        val longest = if (s.layout == ClockLayout.SOLO) s.name1 else listOf(s.name1, s.name2).maxBy { pen.width(it, plain, 10f) }
 
         /** One clock, its caption over its time, in the middle of the height. [stack]: hours over minutes, with no caption. */
         fun column(x: Float, room: Float, centered: Boolean, name: String, zone: String, share: Float = 1f, stack: Boolean = false) {
@@ -61,7 +63,7 @@ object ClockViews {
             val parts = mutableListOf<String>()
             val sample = mutableListOf<String>()
             if (!stack) {
-                if (s.showNames && name.isNotBlank()) { parts += name; sample += name }
+                if (s.showNames && name.isNotBlank()) { parts += name; sample += longest }
                 if (s.showDate) { parts += Pen.format("EEE d", at); sample += "Wed 28" }
                 if (!pen.is24) { parts += Pen.format("a", at); sample += "PM" }
             }

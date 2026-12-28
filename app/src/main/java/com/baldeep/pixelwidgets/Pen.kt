@@ -26,7 +26,6 @@ class Pen(private val ctx: Context, private val s: Style) {
     private val faces = List(3) { w ->
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
             typeface = ctx.resources.getFont(s.font.fonts[w])
-            fontFeatureSettings = "tnum"
             textSize = 100f
         }
         val box = Rect().also { p.getTextBounds("0123456789", 0, 10, it) }
