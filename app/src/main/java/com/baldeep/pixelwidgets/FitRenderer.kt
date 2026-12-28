@@ -103,9 +103,12 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         val steps = data?.steps
         val main = steps?.let { NumberFormat.getIntegerInstance().format(it) } ?: "–"
         val goal = " / " + short(s.goal.toDouble())
-        val big = fit(main, bold, min(h * 0.35f, 30f) * k, room)
+        val full = fit(main, bold, min(h * 0.35f, 30f) * k, room)
+        // A little smaller, if that makes room for the goal
+        val withGoal = full * room * 0.99f / (width(main, bold, full) + width(goal, body, max(full * 0.55f, 11f)))
+        val big = if (withGoal < full && withGoal > full * 0.72f) withGoal * 0.96f else full
         val mainW = width(main, bold, big)
-        val goalSize = max(big * 0.55f, 11f)
+        val goalSize = max(big * 0.5f, 10f)
         val goalFits = mainW + width(goal, body, goalSize) <= room
         val dotsH = min(min(5f, h * 0.08f), room / 16f)
         val block = big * 0.72f + 8f + dotsH
