@@ -7,7 +7,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.min
 
-enum class Kind(val title: String) { CLOCK("Big clock"), FIT("Fitbit today"), FOLDER("Smart folder") }
+/** [all]: what several of them are called. */
+enum class Kind(val title: String, val all: String) { CLOCK("Big clock", "clocks"), FIT("Fitbit today", "Fitbit widgets"), FOLDER("Smart folder", "folders") }
 
 /** The folder's icons. */
 enum class IconColors(val label: String) {
@@ -157,6 +158,12 @@ data class Style(
         weight = other.weight, shadow = other.shadow, pillColor = other.pillColor, accent = other.accent,
         tone = other.tone, blockColors = other.blockColors,
     )
+
+    /** From one folder to another, the icons' colors and shape belong to the look too. */
+    fun withFolderLook(other: Style) = withLook(other).copy(iconColors = other.iconColors, iconBack = other.iconBack, iconFront = other.iconFront, iconShape = other.iconShape)
+
+    /** These settings, as they are saved or put on another widget: a folder's apps stay with that folder. */
+    fun withoutApps() = copy(apps = emptyList())
 
     fun toJson(): String = JSONObject().apply {
         put("version", 3)
@@ -320,21 +327,19 @@ object Looks {
 
     fun delete(ctx: Context, name: String) = prefs(ctx).edit().remove(name).apply()
 
-    /** Gives every placed widget, and each new one, the look of [style]. */
-    fun useEverywhere(ctx: Context, style: Style) {
-        Kind.entries.forEach { kind ->
-            (Widgets.ids(ctx, kind).toList() + 0).forEach { id ->
-                val old = Styles.load(ctx, kind, id)
-                val new = old.withLook(style)
-                if (new != old) Setups.keep(ctx, kind, old)
-                Styles.save(ctx, kind, id, new)
-            }
+    /** Gives every placed widget of this [kind], and each new one, the look of [style]. Other kinds stay as they are. */
+    fun useOnAll(ctx: Context, kind: Kind, style: Style) {
+        (Widgets.ids(ctx, kind).toList() + 0).forEach { id ->
+            val old = Styles.load(ctx, kind, id)
+            val new = if (kind == Kind.FOLDER) old.withFolderLook(style) else old.withLook(style)
+            Setups.keep(ctx, kind, old, new)
+            Styles.save(ctx, kind, id, new)
         }
         Widgets.updateAll(ctx)
     }
 }
 
-/** One widget's settings, all of them, as they were at [time]. [name] is null for a copy that the app made by itself. */
+/** One widget's settings, all of them but a folder's apps, as they were at [time]. [name] is null for a copy that the app made by itself. */
 data class Setup(val id: String, val name: String?, val time: Long, val style: Style)
 
 /** Settings that a person saved to go back to, and the last few that Done replaced. Each kind of widget has its own. */
@@ -347,23 +352,25 @@ object Setups {
         if (!id.startsWith(kind.name + ":")) return@mapNotNull null
         try {
             val o = JSONObject(v as String)
-            Setup(id, if (o.has("name")) o.getString("name") else null, o.getLong("time"), Style.fromJson(o.getString("style"), Style.default(kind)))
+            Setup(id, if (o.has("name")) o.getString("name") else null, o.getLong("time"), Style.fromJson(o.getString("style"), Style.default(kind)).withoutApps()) // some were saved with apps, up to 1.22
         } catch (e: org.json.JSONException) {
             null
         }
     }.sortedWith(compareBy<Setup> { it.name == null }.thenByDescending { it.time })
+        .let { all -> all.filter { it.name != null } + all.filter { it.name == null }.distinctBy { it.style } }
 
     private fun put(ctx: Context, id: String, name: String?, time: Long, style: Style) = prefs(ctx).edit().putString(
-        id, JSONObject().apply { name?.let { put("name", it) }; put("time", time); put("style", style.toJson()) }.toString(),
+        id, JSONObject().apply { name?.let { put("name", it) }; put("time", time); put("style", style.withoutApps().toJson()) }.toString(),
     ).apply()
 
     /** Saves [style] as [name], in place of an earlier one of that name. */
     fun save(ctx: Context, kind: Kind, name: String, style: Style) = put(ctx, "${kind.name}:own:$name", name, System.currentTimeMillis(), style)
 
-    /** Keeps the settings that are about to be replaced. */
-    fun keep(ctx: Context, kind: Kind, old: Style) {
+    /** Keeps the settings [old] that [new] is about to replace. */
+    fun keep(ctx: Context, kind: Kind, old: Style, new: Style) {
+        if (old.withoutApps() == new.withoutApps()) return
         val auto = all(ctx, kind).filter { it.name == null }
-        if (auto.any { it.style == old }) return
+        if (auto.any { it.style == old.withoutApps() }) return
         auto.drop(KEEP - 1).forEach { delete(ctx, it.id) }
         // Two in the same moment must not take each other's place
         val now = maxOf(System.currentTimeMillis(), (auto.firstOrNull()?.time ?: 0) + 1)

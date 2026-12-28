@@ -112,7 +112,7 @@ class EditActivity : ComponentActivity() {
                     var byArrow by rememberSaveable { mutableStateOf(false) }
                     fun save() {
                         val old = Styles.load(this@EditActivity, kind, id)
-                        if (old != style) Setups.keep(this@EditActivity, kind, old)
+                        Setups.keep(this@EditActivity, kind, old, style)
                         Styles.save(this@EditActivity, kind, id, style)
                         if (id != 0) Widgets.update(this@EditActivity, kind, id)
                     }
@@ -287,7 +287,7 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
     Section("Ready-made looks", presets(kind).firstOrNull { it.apply(s) == s }?.label ?: "Start from one, or use your own", first = true) {
         Group("Start from") { Chips(presets(kind), { it.label }, { it.apply(s) == s }) { set(it.apply(s)) } }
         HorizontalDivider()
-        SavedLooks(s, set)
+        SavedLooks(kind, s, set)
     }
     if (kind == Kind.FOLDER) Section("Icons", sum(s.iconColors.label, s.iconShape.label, "Size ${s.iconSize}")) { FolderIcons(s, set) }
     Section("Background", sum(s.scheme.label, percent(s.cardOpacity))) {
@@ -401,7 +401,7 @@ private fun Numbers(s: Style, set: (Style) -> Unit) {
 }
 
 @Composable
-private fun SavedLooks(s: Style, set: (Style) -> Unit) {
+private fun SavedLooks(kind: Kind, s: Style, set: (Style) -> Unit) {
     val ctx = LocalContext.current
     var looks by remember { mutableStateOf(Looks.all(ctx)) }
     var naming by remember { mutableStateOf(false) }
@@ -414,7 +414,7 @@ private fun SavedLooks(s: Style, set: (Style) -> Unit) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (current == null) FilledTonalButton(onClick = { naming = true }) { Text("Save this look") }
             else TextButton(onClick = { deleting = current }) { Text("Delete $current") }
-            TextButton(onClick = { everywhere = true }) { Text("Use on all widgets") }
+            TextButton(onClick = { everywhere = true }) { Text("Use on all ${kind.all}") }
         }
     }
     if (naming) {
@@ -441,8 +441,8 @@ private fun SavedLooks(s: Style, set: (Style) -> Unit) {
         }
     }
     if (everywhere) Sure(
-        "Use this look on all widgets?", "It replaces the colors, font and shape of every widget. What each one shows stays.", "Use on all", { everywhere = false },
-    ) { Looks.useEverywhere(ctx, s) }
+        "Use this look on all ${kind.all}?", (if (kind == Kind.FOLDER) "It replaces the colors, font and shapes of every folder. Each keeps its own apps." else "It replaces the colors, font and shape of all your ${kind.all}. What each one shows stays.") + " Your other widgets don't change.", "Use on all", { everywhere = false },
+    ) { Looks.useOnAll(ctx, kind, s) }
 }
 
 /** All of this widget's settings, to save and to go back to. */
@@ -455,10 +455,10 @@ private fun Saved(kind: Kind, s: Style, set: (Style) -> Unit) {
     val what = when (kind) {
         Kind.CLOCK -> "colors, fonts, sizes, layout, cities and weather"
         Kind.FIT -> "colors, fonts, sizes, layout, numbers and goals"
-        Kind.FOLDER -> "its apps, their order, icons and colors"
+        Kind.FOLDER -> "colors, icons, font and shape"
     }
     Panel { Group("Save these settings") {
-        Text("Keeps everything about this widget: $what.", style = MaterialTheme.typography.bodyMedium)
+        Text(if (kind == Kind.FOLDER) "Keeps how this folder looks: $what. Apps are not saved, so you can use the settings on another folder." else "Keeps everything about this widget: $what.", style = MaterialTheme.typography.bodyMedium)
         Button(onClick = { naming = true }) { Text("Save settings") }
     } }
     val (own, auto) = setups.partition { it.name != null }
@@ -470,7 +470,8 @@ private fun Saved(kind: Kind, s: Style, set: (Style) -> Unit) {
             if (one.name != null) Text(time, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (one.name != null) TextButton(onClick = { deleting = one }) { Text("Delete") }
-        FilledTonalButton(enabled = one.style != s, onClick = { set(one.style) }) { Text(if (one.style == s) "In use" else "Restore") }
+        val style = one.style.copy(apps = s.apps)
+        FilledTonalButton(enabled = style != s, onClick = { set(style) }) { Text(if (style == s) "In use" else "Restore") }
     }
     if (own.isNotEmpty()) Panel { Group("Your saved settings") { own.forEach { row(it) } } }
     if (auto.isNotEmpty()) Panel { Group("Before your last changes") {

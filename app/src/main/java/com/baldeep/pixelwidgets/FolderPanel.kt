@@ -132,7 +132,6 @@ class FolderPanelActivity : ComponentActivity() {
                     // Read again, as the settings may have changed since
                     val now = Styles.load(this@FolderPanelActivity, Kind.FOLDER, id)
                     if (apps != now.apps) {
-                        Setups.keep(this@FolderPanelActivity, Kind.FOLDER, now)
                         Styles.save(this@FolderPanelActivity, Kind.FOLDER, id, now.copy(apps = apps))
                         Widgets.update(this@FolderPanelActivity, Kind.FOLDER, id)
                     }

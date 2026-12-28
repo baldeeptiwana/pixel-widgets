@@ -158,10 +158,13 @@ class PicturesTest {
         assertEquals(listOf(clock), Setups.all(ctx, Kind.CLOCK).map { it.style })
         Setups.save(ctx, Kind.FIT, "Mine", Style.fit)
         assertEquals(listOf(Style.fit), Setups.all(ctx, Kind.FIT).map { it.style })
-        repeat(8) { Setups.keep(ctx, Kind.FIT, Style.fit.copy(goal = 1000 + it)) }
+        repeat(8) { Setups.keep(ctx, Kind.FIT, Style.fit.copy(goal = 1000 + it), Style.fit) }
         assertEquals(listOf(null, 1007, 1006, 1005, 1004, 1003), Setups.all(ctx, Kind.FIT).map { s -> s.style.goal.takeIf { s.name == null } })
         Styles.save(ctx, Kind.CLOCK, 0, clock)
-        Looks.useEverywhere(ctx, Style.fit.copy(corner = 3))
+        Looks.useOnAll(ctx, Kind.FIT, Style.fit.copy(corner = 3))
+        assertEquals(3, Styles.load(ctx, Kind.FIT, 0).corner)
+        assertEquals(clock, Styles.load(ctx, Kind.CLOCK, 0))
+        Looks.useOnAll(ctx, Kind.CLOCK, Style.fit.copy(corner = 3))
         assertEquals(clock, Setups.all(ctx, Kind.CLOCK).first { it.name == null }.style)
         captureRoboImage("build/pictures/editor-saved.png") { AppTheme { Surface { Editor(Kind.FIT, fit, phone, 374f, 203f, true, 2, {}, {}) } } }
     }

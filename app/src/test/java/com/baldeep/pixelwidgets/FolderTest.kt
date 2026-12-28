@@ -99,7 +99,20 @@ class FolderTest {
         val s = Style.folder.copy(apps = listOf("b/.B", "a/.A"), iconColors = IconColors.CUSTOM, iconBack = 0xFF123456.toInt(), iconFront = FROM_WALLPAPER, iconShape = IconShape.CIRCLE, iconSize = 60, appNames = true, plus = false)
         assertEquals(s, Style.fromJson(s.toJson(), Style.folder))
         Setups.save(ctx, Kind.FOLDER, "Mine", s)
-        assertEquals(listOf(s), Setups.all(ctx, Kind.FOLDER).map { it.style })
+        assertEquals(listOf(s.copy(apps = emptyList())), Setups.all(ctx, Kind.FOLDER).map { it.style })
+    }
+
+    @Test
+    fun aLookGoesToAllFoldersAndNothingElse() {
+        val to = Style.folder.copy(apps = listOf("b/.B"), iconSize = 40)
+        Styles.save(ctx, Kind.FOLDER, 0, to)
+        val from = Style.folder.copy(apps = listOf("a/.A"), scheme = Scheme.ROSE, iconColors = IconColors.ORIGINAL, iconShape = IconShape.CIRCLE)
+        val clock = Styles.load(ctx, Kind.CLOCK, 0)
+        val fit = Styles.load(ctx, Kind.FIT, 0)
+        Looks.useOnAll(ctx, Kind.FOLDER, from)
+        assertEquals(to.copy(scheme = Scheme.ROSE, iconColors = IconColors.ORIGINAL, iconShape = IconShape.CIRCLE), Styles.load(ctx, Kind.FOLDER, 0))
+        assertEquals(clock, Styles.load(ctx, Kind.CLOCK, 0))
+        assertEquals(fit, Styles.load(ctx, Kind.FIT, 0))
     }
 
     @Test

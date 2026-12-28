@@ -18,10 +18,12 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
@@ -50,11 +52,15 @@ class FolderPanelTest {
 
     private fun usage(mode: Int) = shadowOf(ctx.getSystemService(AppOpsManager::class.java)).setMode(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName, mode)
 
-    private fun open(apps: List<String>, w: Int = 145, h: Int = 202, look: (Style) -> Style = { it }): ActivityScenario<FolderPanelActivity> {
-        usage(AppOpsManager.MODE_DEFAULT)
+    private fun bind(w: Int, h: Int) {
         val m = AppWidgetManager.getInstance(ctx)
         shadowOf(m).addBoundWidget(id, AppWidgetProviderInfo().apply { provider = ComponentName(ctx, FolderProvider::class.java) })
         m.updateAppWidgetOptions(id, Bundle().apply { putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, w); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, h) })
+    }
+
+    private fun open(apps: List<String>, w: Int = 145, h: Int = 202, look: (Style) -> Style = { it }): ActivityScenario<FolderPanelActivity> {
+        usage(AppOpsManager.MODE_DEFAULT)
+        bind(w, h)
         Styles.save(ctx, Kind.FOLDER, id, look(Style.folder.copy(apps = apps)))
         val s = ActivityScenario.launch<FolderPanelActivity>(Intent(ctx, FolderPanelActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
         rule.waitUntil(5000) { rule.onAllNodes(hasAnyAncestor(hasTestTag("panel")) and hasText("Calendar")).fetchSemanticsNodes().isNotEmpty() }
@@ -182,6 +188,36 @@ class FolderPanelTest {
         val first = Usage.sort(all, mapOf("com.example.app5" to 9L, "com.example.app1" to 90L))
         assertEquals(listOf("Maps", "Wallet", "Calendar"), first.take(3).map { it.name })
         assertEquals(all.size, first.size)
+    }
+
+    /** Also from settings that an earlier version saved with the apps in them. */
+    @Test
+    fun restoringSettingsLeavesTheAppsAlone() {
+        val first = Style.folder.copy(apps = listOf("a/.A"), scheme = Scheme.ROSE, iconSize = 60)
+        fun old(name: String?, time: Long) = org.json.JSONObject().apply { name?.let { put("name", it) }; put("time", time); put("style", first.toJson()) }.toString()
+        ctx.getSharedPreferences("setups", Context.MODE_PRIVATE).edit().putString("FOLDER:own:Mine", old("Mine", 1)).putString("FOLDER:auto:2", old(null, 2)).commit()
+        assertEquals(listOf(emptyList<String>(), emptyList()), Setups.all(ctx, Kind.FOLDER).map { it.style.apps })
+
+        val apps = FolderTest().install(6)
+        bind(145, 202)
+        val second = Style.folder.copy(apps = apps.take(4))
+        Styles.save(ctx, Kind.FOLDER, id, second)
+        ActivityScenario.launch<EditActivity>(Intent(ctx, EditActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+        rule.onNodeWithText("Look").performClick()
+        rule.onNodeWithText("Use on all folders").performScrollTo().performClick()
+        rule.onNodeWithText("Use this look on all folders?").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Saved").performClick()
+        rule.onRoot().captureRoboImage("build/pictures/editor-folder-restore.png")
+        rule.onAllNodesWithText("Restore")[0].performScrollTo().performClick()
+        rule.onAllNodesWithText("In use")[0].assertExists()
+        done()
+        assertEquals(first.copy(apps = second.apps), Styles.load(ctx, Kind.FOLDER, id))
+
+        // What was replaced is kept, but a change of the apps alone is nothing to keep
+        assertEquals(3, Setups.all(ctx, Kind.FOLDER).size)
+        Setups.keep(ctx, Kind.FOLDER, second.copy(corner = 1), second.copy(corner = 1, apps = emptyList()))
+        assertEquals(3, Setups.all(ctx, Kind.FOLDER).size)
     }
 
     @Test
