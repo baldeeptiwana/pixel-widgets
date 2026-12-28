@@ -71,5 +71,12 @@ class TickReceiver : BroadcastReceiver() {
         } finally {
             Ticker.schedule(ctx)
         }
+        // The phone is in use now, so the Fitbit numbers need not wait for the 15 minutes
+        val app = ctx.applicationContext
+        if (System.currentTimeMillis() / 60_000 % 5 == 0L && Widgets.ids(app, Kind.FIT).isNotEmpty()) inBackground {
+            val old = Health.saved(app)
+            Health.refresh(app)
+            if (Health.saved(app) != old) Widgets.updateFit(app)
+        }
     }
 }

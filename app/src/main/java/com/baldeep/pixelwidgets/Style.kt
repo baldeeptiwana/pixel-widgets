@@ -44,6 +44,9 @@ enum class Stat(val label: String, val icon: Int) {
     FLOORS("Floors", R.drawable.ic_floors),
     SLEEP("Sleep last night", R.drawable.ic_sleep),
     RESTING("Resting heart rate", R.drawable.ic_resting),
+    STAGES("Sleep stages", R.drawable.ic_stages),
+    HRV("Heart rate variability", R.drawable.ic_hrv),
+    BREATHING("Breathing rate", R.drawable.ic_breathing),
 }
 
 enum class FitLayout(val label: String) { BLOCKS("Filled blocks"), CARDS("Two cards") }
@@ -58,6 +61,9 @@ enum class Block(val label: String, val icon: Int, val color: Int) {
     FLOORS("Floors", R.drawable.ic_floors, 0xFF6BA53A.toInt()),
     SLEEP("Sleep", R.drawable.ic_sleep, 0xFF9A6BE0.toInt()),
     RESTING("Resting", R.drawable.ic_resting, 0xFF57B96A.toInt()),
+    STAGES("Stages", R.drawable.ic_stages, 0xFF6C7BE8.toInt()),
+    HRV("HRV", R.drawable.ic_hrv, 0xFF57B96A.toInt()),
+    BREATHING("Breathing", R.drawable.ic_breathing, 0xFF3BB3B8.toInt()),
 }
 
 /** In place of a color: chosen by the look, or taken from the wallpaper. Neither is a color that can be picked, as both are see-through. */
@@ -410,7 +416,7 @@ class FitPalette(
 )
 
 /** [a] with the share [t] of [b] mixed in. */
-private fun mix(a: Int, b: Int, t: Float) = Color.rgb(
+internal fun mix(a: Int, b: Int, t: Float) = Color.rgb(
     (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
     (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
     (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt(),
