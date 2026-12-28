@@ -151,7 +151,20 @@ object FolderIcon {
         val top = far.sortedArray()[(far.size * 0.995f).toInt()]
         val part = far.count { it > top / 2 } / far.size.toFloat()
         val alphas = if (top < 24 || part < 0.005f) IntArray(px.size) { Color.alpha(px[it]) } else IntArray(px.size) { (far[it] * 255 / max(1, top * 7 / 10)).coerceAtMost(255) }
-        return Bitmap.createBitmap(IntArray(px.size) { Color.argb(alphas[it], 255, 255, 255) }, n, n, Bitmap.Config.ARGB_8888)
+        return centered(Bitmap.createBitmap(IntArray(px.size) { Color.argb(alphas[it], 255, 255, 255) }, n, n, Bitmap.Config.ARGB_8888), alphas)
+    }
+
+    /** Brings a drawing to the middle, and to the size that apps give their own one-color icons. */
+    private fun centered(b: Bitmap, alphas: IntArray): Bitmap {
+        val n = b.width
+        val on = alphas.indices.filter { alphas[it] > 96 }
+        if (on.isEmpty()) return b
+        val box = android.graphics.Rect(on.minOf { it % n }, on.first() / n, on.maxOf { it % n } + 1, on.last() / n + 1)
+        val k = n * 0.58f / max(box.width(), box.height())
+        val (w, h) = box.width() * k / 2 to box.height() * k / 2
+        return Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888).also {
+            Canvas(it).drawBitmap(b, box, RectF(n / 2f - w, n / 2f - h, n / 2f + w, n / 2f + h), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        }
     }
 
     private const val BLACK = 0xFF050505.toInt()

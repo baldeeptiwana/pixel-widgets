@@ -6,16 +6,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.text.format.DateFormat
 import android.util.TypedValue
 import android.widget.RemoteViews
 import java.time.Instant
 import java.time.ZoneId
-import java.util.Date
-import java.util.TimeZone
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** The clock in the colors of the sky: a panel for each city, day or night, rain or shine. */
 class SkyClock(private val ctx: Context, private val s: Style, private val w: Float, private val h: Float) {
@@ -61,7 +59,7 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
         }, Ticker.room(ctx) * 35 / 100, (now / 900_000 % 10_000).toInt())
         root.setViewOutlinePreferredRadius(R.id.sky, min(s.corner.toFloat(), h / 2), TypedValue.COMPLEX_UNIT_DIP)
         root.setContentDescription(R.id.sky, panels.joinToString(", ") { p ->
-            listOfNotNull(p.city.name, p.sky.reading?.let(::degrees), p.sky.words, detail(p)).joinToString(" ")
+            listOfNotNull(p.city.name, p.sky.reading?.let(::degrees), p.sky.words, s.details.mapNotNull { detail(p, it) }.joinToString(" ")).joinToString(" ")
         })
         root.setOnClickPendingIntent(android.R.id.background, Tap.intent(ctx, s.tapClock))
         return root
@@ -91,7 +89,9 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
         val temp = p.sky.reading?.takeIf { s.tempPlace != Place.HIDDEN }?.let(::degrees)
         val top = temp != null && (s.tempPlace == Place.TOP || low)
         val name = if (s.showNames) p.city.name else ""
-        val smallPicture = s.drawing && p.sky.reading != null && low
+        // A sky with a sun or moon to see has the large one
+        val picture = s.drawing && p.sky.reading != null && !(p.sky.open && s.effects)
+        val smallPicture = picture && low
         val iconW = if (smallPicture) nameSize * 1.45f + 5f else 0f
         var topSize = 0f
         // One size for both cities, as far as the longer pair of words allows
@@ -111,33 +111,47 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
         val parts = mutableListOf<String>()
         if (!is24 && !flat) parts += Pen.format("a", at)
         if (s.showDate && !flat) parts += Pen.format("EEE d", at)
-        val quoted = mutableListOf<String>()
-        if (s.words && !flat) p.sky.words?.let { quoted += it }
-        if (!flat) detail(p)?.let { quoted += it }
-        val ahead = if (s.difference && !flat && index == 1) listOf(ahead()) else emptyList()
-        val oneLine = low || quoted.isEmpty()
-        val shown = parts + (if (oneLine) quoted else emptyList()) + ahead
-        val sample = (listOfNotNull("PM".takeIf { !is24 && !flat }, "Wed 28".takeIf { s.showDate && !flat }) + (if (oneLine) quoted else emptyList()) + ahead).joinToString(" · ")
+        // Words and details: for each, this city's own text and the longest of the two cities, so that both break alike
+        val peers = panels.filter { it.r.width() == p.r.width() }
+        val more = if (flat) emptyList() else (listOf(::weatherWords.takeIf { s.words }).filterNotNull() + s.details.map { d -> { q: Panel -> detail(q, d) } })
+            .mapNotNull { of -> peers.mapNotNull(of).maxByOrNull { width(it, plain, 10f) }?.let { of(p) to it } }
+        fun wide(all: List<String>, size: Float) = width(all.joinToString(" · "), plain, size)
+        val ahead = listOf(ahead()).filter { s.difference && !flat && s.layout != ClockLayout.SOLO }
+        val sampleDate = listOfNotNull("PM".takeIf { !is24 && !flat }, "Wed 28".takeIf { s.showDate && !flat })
+        // In a low panel, the line under the time takes as many as can still be read
+        val fits = if (!low) 0 else more.indices.lastOrNull { n -> wide(sampleDate + more.take(n + 1).map { it.second } + ahead, max(10f, nameSize * 0.76f)) <= iw }?.plus(1) ?: min(1, more.size)
+        val shown = parts + more.take(fits).mapNotNull { it.first } + ahead.filter { index == 1 }
+        val sample = (sampleDate + more.take(fits).map { it.second } + ahead).joinToString(" · ")
         val dateSize = if (shown.isEmpty()) 0f else fit(sample, plain, nameSize * 0.95f, iw)
         // The full height even for smaller words, so that the time has one size in both cities
         val dateH = if (shown.isEmpty()) 0f else tall(plain, nameSize * 0.95f)
 
         // What stands at the foot of a high panel
         val lines = mutableListOf<String>()
-        if (!low && !oneLine) lines += quoted.joinToString(" · ")
-        if (!low && s.sunTimes && p.sky.rise != null) lines += "Sunrise " + clockTime(p.sky.rise, zone) + " · Sunset " + clockTime(p.sky.set!!, zone)
-        val lineH = tall(plain, nameSize * 0.85f)
-        // The city's day from midnight to midnight, where there is much room
-        val lane = s.sunTimes && p.sky.rise != null && ih >= 150
-        val linesH = lines.size * lineH + if (lane) LANE else 0f
+        val lineSize = nameSize * if (more.size > 1) 0.74f else 0.85f
+        val lineH = tall(plain, lineSize)
+        // The city's day from midnight to midnight, thinner in a low panel
+        val lane = s.dayBar && p.sky.rise != null && !flat
+        val laneH = if (!lane) 0f else if (low) LANE_LOW else LANE
         val foot = temp != null && !top
-        var tempSize = if (foot) min(s.tempSize.toFloat(), min(ih * 0.30f, iw * 0.5f / width(temp!!, bold, 1f))) else 0f
+        var tempSize = if (foot) min(s.tempSize.toFloat(), min(ih * (if (more.size > 1) 0.22f else 0.30f), iw * 0.5f / width(temp!!, bold, 1f))) else 0f
         val tempH = if (foot) tempSize * 0.95f + 4f else 0f
+        val digitRows = if (p.stacked) 2 else 1
+        if (!low && more.isNotEmpty()) {
+            val free = ih - rowH - dateH - laneH - tempH - digitRows * (26f + 2 * EDGE)
+            val rows = mutableListOf(mutableListOf(more[0]))
+            more.drop(1).forEach { one ->
+                val home = rows.firstOrNull { row -> wide((row + one).map { it.second }, lineSize) <= iw }
+                if (home != null) home += one else rows += mutableListOf(one)
+            }
+            rows.take(max(1, (free / lineH).toInt())).forEach { row -> lines += row.mapNotNull { it.first }.joinToString(" · ") }
+        }
+        val linesH = lines.size * lineH + laneH
 
         // The time takes what is left
         val room = ih - rowH - dateH - linesH - tempH - 2f
         val sampleTime = if (p.stacked) "00" else pen.widest
-        val rows = if (p.stacked) 2 else 1
+        val rows = digitRows
         val size = pen.digitSize(sampleTime, iw, room / rows - 2 * EDGE)
         val formats = if (p.stacked) listOf(if (is24) "HH" else "hh", "mm") else listOf(if (is24) "HH:mm" else "h:mm")
         val rowTall = pen.digitHeight(size) + 2 * EDGE
@@ -150,13 +164,17 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
 
         var bottom = p.r.bottom - padV
         lines.asReversed().forEach { l ->
-            text(l, x, bottom - descent(plain, nameSize * 0.85f), fit(l, plain, nameSize * 0.85f, iw), soft, plain)
+            if (l.isNotEmpty()) text(l, x, bottom - descent(plain, lineSize), fit(l, plain, lineSize, iw), soft, plain)
             bottom -= lineH
         }
-        if (lane) {
-            lane(c, p, x, bottom - LANE + 4f, iw, ink)
-            bottom -= LANE
-        }
+        if (lane && low) {
+            // Close to the edge, so it keeps clear of the round corners
+            val up = 8f
+            val round = min(s.corner.toFloat(), h / 2)
+            val inset = max(pad, if (round <= up) 0f else round - sqrt(round * round - (round - up) * (round - up)) + 4f)
+            lane(c, p, p.r.left + inset, p.r.bottom - up, p.r.width() - 2 * inset, 4f, ink)
+        } else if (lane) lane(c, p, x, bottom - LANE + 4f, iw, 6f, ink)
+        bottom -= laneH
         var tempLeft = p.r.right
         if (foot) {
             val tw = width(temp!!, bold, tempSize)
@@ -165,7 +183,7 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
             tempLeft = tx
             text(temp, tx, y, tempSize, ink, bold)
         }
-        if (s.drawing && !low && p.sky.reading != null) {
+        if (picture && !low) {
             val leftTaken = if (foot && s.tempPlace != Place.BOTTOM_RIGHT) width(temp!!, bold, tempSize) + 12f else 0f
             val rightTaken = if (foot && s.tempPlace == Place.BOTTOM_RIGHT) width(temp!!, bold, tempSize) + 12f else 0f
             val size2 = min(min(bottom - headEnd - 4f, iw - leftTaken - rightTaken), 110f)
@@ -181,37 +199,38 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
         val dateEnd = if (shown.isEmpty()) x else x + width(shown.joinToString(" · "), plain, dateSize)
         val edge = p.r.right - 8f
         val beside = listOf(
-            RectF(max(timeEnd, dateEnd) + 8f, under + 2f, edge, if (low) p.r.bottom - 3f else headEnd),
+            RectF(max(timeEnd, dateEnd) + 8f, under + 2f, edge, if (low) p.r.bottom - (if (lane) 12f else 3f) else headEnd),
             RectF(timeEnd + 8f, under + 2f, edge, under + rows * rowTall),
         )
         // Beside the date and down to the edge, where nothing stands at the foot
-        val besideDate = if (low || foot || lines.isNotEmpty()) emptyList() else listOf(RectF(dateEnd + 8f, under + timeH, edge, p.r.bottom - 6f))
+        val besideDate = if (low || foot || lines.isNotEmpty()) emptyList() else listOf(RectF(dateEnd + 8f, under + timeH, edge, if (lane) bottom else p.r.bottom - 6f))
         val places = if (low) beside else beside + besideDate + listOf(RectF(if (foot && s.tempPlace != Place.BOTTOM_RIGHT) x + width(temp!!, bold, tempSize) + 10f else x, headEnd + 4f, edge, if (foot && s.tempPlace == Place.BOTTOM_RIGHT) bottom - tempSize - 4f else bottom))
         val most = if (low) 50f else 84f
         val spot = places.maxBy { min(it.width(), it.height()) }
         val d = min(most, min(spot.width(), spot.height()))
-        val orb = if (d < 20f || s.drawing) null else RectF(spot.right - d, spot.bottom - d, spot.right, spot.bottom)
+        val orb = if (d < 20f || picture) null else RectF(spot.right - d, spot.bottom - d, spot.right, spot.bottom)
         fun RectF.inPanel() = RectF(this).apply { offset(-p.r.left, -p.r.top) }
         p.words = SkyLayers.Words(timeEnd - p.r.left, orb?.inPanel(), tempBox?.inPanel())
     }
 
     /** Daylight on a bar that is the whole day, with a ring at the present time. */
-    private fun lane(c: Canvas, p: Panel, x: Float, y: Float, wide: Float, ink: Int) {
+    private fun lane(c: Canvas, p: Panel, x: Float, y: Float, wide: Float, high: Float, ink: Int) {
         val zone = if (p.city.zone.isEmpty()) ZoneId.systemDefault() else ZoneId.of(p.city.zone)
         val midnight = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
         fun at(t: Long) = x + 5f + ((t - midnight) / 86_400_000f).coerceIn(0f, 1f) * (wide - 10f)
         fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
-        c.drawRoundRect(x, y, x + wide, y + 6f, 3f, 3f, fill(alpha(ink, 0.22f)))
-        c.drawRoundRect(at(p.sky.rise!!), y, at(p.sky.set!!), y + 6f, 3f, 3f, fill(alpha(inkOver(p) ?: p.colors.orb, 0.8f)))
-        c.drawCircle(at(now), y + 3f, 5.5f, fill(ink))
-        c.drawCircle(at(now), y + 3f, 2.8f, fill(if (p === panels[0]) p.colors.a else p.colors.b))
+        c.drawRoundRect(x, y, x + wide, y + high, high / 2, high / 2, fill(alpha(ink, 0.22f)))
+        c.drawRoundRect(at(p.sky.rise!!), y, at(p.sky.set!!), y + high, high / 2, high / 2, fill(alpha(inkOver(p) ?: p.colors.orb, 0.8f)))
+        c.drawCircle(at(now), y + high / 2, high * 0.92f, fill(ink))
+        c.drawCircle(at(now), y + high / 2, high * 0.47f, fill(if (p === panels[0]) p.colors.a else p.colors.b))
     }
 
-    private fun detail(p: Panel): String? {
+    private fun weatherWords(p: Panel): String? = p.sky.words
+
+    private fun detail(p: Panel, one: Detail): String? {
         val r = p.sky.reading ?: return null
         fun deg(t: Double) = "${(if (s.fahrenheit) t * 1.8 + 32 else t).roundToInt()}°"
-        return when (s.detail) {
-            Detail.NONE -> null
+        return when (one) {
             Detail.FEELS -> r.feels?.let { "Feels " + deg(it) }
             Detail.HUMIDITY -> r.humidity?.let { "Humidity ${it.roundToInt()}%" }
             Detail.WIND -> if (s.fahrenheit) "Wind ${(r.wind / 1.609).roundToInt()} mph" else "Wind ${r.wind.roundToInt()} km/h"
@@ -228,9 +247,6 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
     }
 
     private fun degrees(r: Reading) = if (s.fahrenheit) "${(r.celsius * 1.8 + 32).roundToInt()}°F" else "${r.celsius.roundToInt()}°C"
-
-    private fun clockTime(at: Long, zone: String): String =
-        (DateFormat.getTimeFormat(ctx).clone() as java.text.DateFormat).apply { if (zone.isNotEmpty()) timeZone = TimeZone.getTimeZone(zone) }.format(Date(at))
 
     private fun ahead(): String {
         fun off(z: String) = (if (z.isEmpty()) ZoneId.systemDefault() else ZoneId.of(z)).rules.getOffset(Instant.ofEpochMilli(now)).totalSeconds
@@ -251,6 +267,7 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
         private const val EDGE = 3f
         /** The height of the day bar with its room. */
         private const val LANE = 18f
+        private const val LANE_LOW = 6f
 
         private fun sideBySide(w: Float, h: Float) = w >= 250 && h < 280
         private fun uneven(s: Style) = s.layout == ClockLayout.BIG || s.layout == ClockLayout.STACK

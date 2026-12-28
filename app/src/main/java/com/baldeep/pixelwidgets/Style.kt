@@ -32,9 +32,9 @@ enum class Place(val label: String) {
 /** The colors of the sky look. */
 enum class Tone(val label: String) { WEATHER("Weather"), DARK("Dark"), LIGHT("Light"), WALLPAPER("Wallpaper") }
 
-/** One more thing about the weather. */
+/** More about the weather. A clock can show several. */
 enum class Detail(val label: String) {
-    NONE("None"), FEELS("Feels like"), HUMIDITY("Humidity"), WIND("Wind"), RAIN("Rain chance"), RANGE("High and low"), VPD("VPD")
+    FEELS("Feels like"), HUMIDITY("Humidity"), WIND("Wind"), RAIN("Rain chance"), RANGE("High and low"), VPD("VPD")
 }
 
 enum class Stat(val label: String, val icon: Int) {
@@ -105,10 +105,11 @@ data class Style(
     val drawing: Boolean = false,
     val effects: Boolean = true,
     val moving: Boolean = true,
-    val sunTimes: Boolean = false,
     val difference: Boolean = false,
     val tone: Tone = Tone.WEATHER,
-    val detail: Detail = Detail.NONE,
+    val details: List<Detail> = emptyList(),
+    /** The city's day on a bar, on the sky look. */
+    val dayBar: Boolean = true,
     // Fitbit
     val goal: Int = 10000,
     val miles: Boolean = true,
@@ -151,7 +152,7 @@ data class Style(
     )
 
     fun toJson(): String = JSONObject().apply {
-        put("version", 2)
+        put("version", 3)
         put("scheme", scheme.name); put("customColor", customColor)
         put("cardOpacity", cardOpacity); put("pillOpacity", pillOpacity)
         put("pillColor", pillColor); put("accent", accent)
@@ -168,8 +169,8 @@ data class Style(
         lat2?.let { put("lat2", it) }; lon2?.let { put("lon2", it) }
         put("weather", weather); put("fahrenheit", fahrenheit); put("tempPlace", tempPlace.name); put("tempSize", tempSize)
         put("words", words); put("drawing", drawing); put("effects", effects); put("moving", moving)
-        put("sunTimes", sunTimes); put("difference", difference)
-        put("tone", tone.name); put("detail", detail.name)
+        put("difference", difference)
+        put("tone", tone.name); put("details", details.joinToString(",") { it.name }); put("dayBar", dayBar)
         put("showTime", showTime); put("tapClock", tapClock); put("tapSteps", tapSteps); put("tapRest", tapRest)
         put("apps", JSONArray(apps)); put("iconColors", iconColors.name); put("iconBack", iconBack); put("iconFront", iconFront)
         put("iconShape", iconShape.name); put("iconSize", iconSize); put("appNames", appNames)
@@ -218,10 +219,12 @@ data class Style(
                 drawing = o.optBoolean("drawing", d.drawing),
                 effects = o.optBoolean("effects", d.effects),
                 moving = o.optBoolean("moving", d.moving),
-                sunTimes = o.optBoolean("sunTimes", d.sunTimes),
                 difference = o.optBoolean("difference", d.difference),
                 tone = pick(o.optString("tone"), d.tone),
-                detail = pick(o.optString("detail"), d.detail),
+                // "detail": from the time when there was one at most
+                details = if (o.has("details") || o.has("detail")) o.optString("details", o.optString("detail")).split(",")
+                    .mapNotNull { n -> Detail.entries.firstOrNull { it.name == n } } else d.details,
+                dayBar = o.optBoolean("dayBar", d.dayBar),
                 name2 = o.optString("name2", d.name2),
                 zone2 = o.optString("zone2", d.zone2),
                 hours = o.optInt("hours", d.hours),
@@ -251,7 +254,7 @@ data class Style(
                 iconShape = pick(o.optString("iconShape"), d.iconShape),
                 iconSize = o.optInt("iconSize", d.iconSize).coerceIn(32, 72),
                 appNames = o.optBoolean("appNames", d.appNames),
-            )
+            ).let { if (o.optInt("version", 1) < 3) it.copy(name1 = it.city1.ownName(), name2 = it.city2.ownName()) else it }
         } catch (e: org.json.JSONException) {
             d
         }
@@ -265,7 +268,7 @@ private fun Style.plain() = copy(pillColor = AUTO, accent = AUTO)
 
 fun presets(kind: Kind): List<Preset> = listOfNotNull(
     if (kind == Kind.FOLDER) Preset("Olive black") { it.copy(scheme = Scheme.CUSTOM, customColor = Style.folder.customColor, cardOpacity = 100, ink = 0, shadow = false).plain() }
-    else Preset("Day and night") { it.withSky() },
+    else Preset("Day and night") { it.withSky().copy(effects = true, moving = true, drawing = false, dayBar = true) },
     Preset("Invisible") { it.copy(cardOpacity = 0, pillOpacity = if (kind == Kind.FIT) 0 else it.pillOpacity, ink = Color.WHITE, shadow = true).plain() },
     Preset("Ice cards") { it.copy(scheme = Scheme.ICE, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false, corner = 26).plain() },
     Preset("Glass") { it.copy(scheme = Scheme.WHITE, cardOpacity = 22, pillOpacity = 45, ink = Color.WHITE, shadow = true, corner = 28).plain() },
