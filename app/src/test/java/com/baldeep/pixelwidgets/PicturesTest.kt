@@ -92,7 +92,27 @@ class PicturesTest {
         AppTheme { Surface { HomeContent(Health.permissions, FitData(day.day, week = List(7) { 0L }), emptyList(), {}, {}, Sharing.ON) } }
     }
 
-    private val phone = FitData(day.day, 3001, 2250.0, null, 1479.0, 4.0, 81, listOf(5200, 8100, 10400, 3900, 7600, 11200, 3001), 432, 69, day.asOf)
+    private val phone = FitData(day.day, 3001, 2250.0, null, 1479.0, 4.0, 81, listOf(5200, 8100, 10400, 3900, 7600, 11200, 3001), 432, 69, day.asOf, 64, 98, 270, 56.2, 17.1)
+
+    @Test
+    fun newNumbersAndWhatATapSays() = captureRoboImage("build/pictures/fit-new-numbers.png") {
+        val s = Style.fit.copy(cardOpacity = 0, stats = listOf(Stat.SLEEP, Stat.STAGES, Stat.HRV, Stat.BREATHING))
+        AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            WidgetPreview(Kind.FIT, s, phone, 374f, 203f, 1)
+            WidgetPreview(Kind.FIT, s, phone, 374f, 300f, 1)
+            WidgetPreview(Kind.FIT, s.copy(cardOpacity = 100), phone, 374f, 203f)
+            WidgetPreview(Kind.FIT, s.copy(cardOpacity = 100, stats = listOf(Stat.STAGES)), phone.copy(deep = null, rem = null, light = null), 374f, 96f)
+            WidgetPreview(Kind.FIT, s.copy(cardOpacity = 100, fitLayout = FitLayout.CARDS), phone, 374f, 203f)
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            listOf("Checking…" to 203f, "Newest: 4:16 PM" to 203f, "Couldn't read" to 96f).forEach { (note, h) ->
+                val picture = FitRenderer(ctx, s.copy(cardOpacity = 100), phone, null, note).draw(374f, h)
+                androidx.compose.ui.viewinterop.AndroidView({ android.widget.ImageView(it).apply { setImageBitmap(picture) } })
+            }
+        } } }
+    }
+
+    @Test
+    fun newNumbersSurviveSaving() = assertEquals(phone, FitData.fromJson(phone.toJson()))
 
     private fun blocks(name: String) = captureRoboImage("build/pictures/$name.png") {
         val olive = Style.fit.copy(scheme = Scheme.CUSTOM, customColor = 0xFF1B1A10.toInt(), miles = false, stats = listOf(Stat.DISTANCE, Stat.SLEEP, Stat.RESTING))

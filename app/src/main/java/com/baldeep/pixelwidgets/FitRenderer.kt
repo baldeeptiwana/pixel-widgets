@@ -16,7 +16,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Draws the Fitbit widget. All sizes are in dp. The settings preview and the Home screen use this same drawing. */
-class FitRenderer(private val ctx: Context, private val s: Style, private val data: FitData?, private val problem: String?) {
+class FitRenderer(private val ctx: Context, private val s: Style, private val data: FitData?, private val problem: String?, private val note: String? = null) {
     private val pal = fitPalette(ctx, s)
     private val density = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -51,7 +51,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         card(a)
         val pad = 14f
         val titleSize = min(15f, top * 0.15f) * k
-        text("Steps today", pad + 2f, pad + titleSize * 0.85f, titleSize, pal.ink, body, w - 2 * pad)
+        text(note ?: "Steps today", pad + 2f, pad + titleSize * 0.85f, titleSize, pal.ink, body, w - 2 * pad)
         asOf()?.let {
             val size = titleSize * 0.8f
             text(it, w - pad - 2f - width(it, body, size), pad + titleSize * 0.85f, size, pal.soft, body, w / 2)
@@ -62,7 +62,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         val b = RectF(0f, top + gap, w, h)
         card(b)
         val inner = RectF(b.left + pad, b.top + 10f, b.right - pad, b.bottom - 10f)
-        cells(inner, if (s.stats.size > 4) 3 else s.stats.size, if (s.stats.size > 4) 2 else 1, if (s.stats.size > 4) 6f else 8f).take(s.stats.size).forEachIndexed { i, r -> stat(r, s.stats[i]) }
+        cells(inner, if (s.stats.size > 4) 3 else s.stats.size, if (s.stats.size > 4) (s.stats.size + 2) / 3 else 1, if (s.stats.size > 4) 6f else 8f).take(s.stats.size).forEachIndexed { i, r -> stat(r, s.stats[i]) }
     }
 
     private fun oneCard(w: Float, h: Float) {
@@ -72,13 +72,13 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         card(all)
         val inner = RectF(pad, pad, w - pad, h - pad)
         val small: List<Stat?> = (if (s.showHeart) listOf<Stat?>(null) else emptyList()) + s.stats
-        if (small.isEmpty() || w < 200f) return steps(inner, if (inner.height() >= 62f) asOf() else null)
+        if (small.isEmpty() || w < 200f) return steps(inner, if (inner.height() >= 62f) note ?: asOf() else null, note.takeIf { inner.height() < 62f })
         val high = inner.height() >= 62f
         val shown = if (high) small.take(4) else small.take(if (w < 300f) 1 else 2)
         val cols = if (high && shown.size > 1) 2 else if (high) 1 else shown.size
         val rows = if (high) (shown.size + 1) / 2 else 1
         val stepsW = inner.width() * if (cols == 1) 0.62f else 0.5f
-        steps(RectF(inner.left, inner.top, inner.left + stepsW, inner.bottom), if (high) asOf() else null)
+        steps(RectF(inner.left, inner.top, inner.left + stepsW, inner.bottom), if (high) note ?: asOf() else null, note.takeIf { !high })
         val right = RectF(inner.left + stepsW + gap, inner.top, inner.right, inner.bottom)
         val cell = cells(right, cols, rows, gap)
         shown.forEachIndexed { i, st ->
@@ -133,6 +133,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
             c.drawPath(shape, fill)
             c.restore()
         }
+        if (b == Block.STAGES) stages(r, shape, look)
         val two = h >= 46f
         val narrow = r.width() < 130f
         val inset = if (two) 6f else 4f
@@ -145,17 +146,46 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         icon(b.icon, chip.centerX() - pic / 2, chip.centerY() - pic / 2, pic, look.icon)
         val x = chip.right + if (narrow) 7f else 10f
         val space = r.right - x - if (narrow) 6f else 10f
-        val words = value(b)
+        val said = note.takeIf { b == Block.STEPS }
+        val words = if (two) value(b) else said ?: value(b)
         if (!two) {
             val size = fit(words, heavy, min(h * 0.46f, 18f) * k, space)
             return text(words, x, r.centerY() + size * 0.355f, size, look.text, heavy, space)
         }
-        val small = fit(b.label, body, min(h * 0.21f, 13f) * k, space)
-        val big = fit(words, heavy, min(h * 0.36f, 23f) * k, space)
+        // Side by side where there is room. Else the deep sleep alone.
+        val parts = if (b == Block.STAGES && space >= 96f) stageMinutes() else null
+        if (parts != null) return listOf("Deep", "REM", "Light").forEachIndexed { i, name ->
+            val each = (space - 12f) / 3
+            two(name, "%d:%02d".format(parts[i] / 60, parts[i] % 60), x + i * (each + 6f), r.centerY(), h, each, look.text, 0.3f)
+        }
+        two(said ?: if (b == Block.STAGES) "Deep sleep" else b.label, words, x, r.centerY(), h, space, look.text)
+    }
+
+    private fun stageMinutes(): List<Long>? = listOfNotNull(data?.deep, data?.rem, data?.light).takeIf { it.size == 3 && it.sum() > 0 }
+
+    /** The night as one bar: deep, REM and light sleep, each as wide as its share. */
+    private fun stages(r: RectF, shape: Path, look: BlockPalette) {
+        val parts = stageMinutes() ?: return
+        var x = r.left
+        listOf(look.fill, mix(look.fill, look.track, 0.5f), look.track).forEachIndexed { i, color ->
+            val next = x + r.width() * parts[i] / parts.sum()
+            c.save()
+            c.clipRect(x, r.top, next, r.bottom)
+            fill.color = color
+            c.drawPath(shape, fill)
+            c.restore()
+            x = next
+        }
+    }
+
+    /** A name over its number, around the height [mid]. */
+    private fun two(name: String, words: String, x: Float, mid: Float, h: Float, space: Float, color: Int, share: Float = 0.36f) {
+        val small = fit(name, body, min(h * 0.21f, 13f) * k, space)
+        val big = fit(words, heavy, min(h * share, 23f) * k, space)
         val between = h * 0.1f
-        val base = r.centerY() - (small * 0.72f + between + big * 0.72f) / 2 + small * 0.72f
-        text(b.label, x, base, small, look.text, body, space)
-        text(words, x, base + between + big * 0.72f, big, look.text, heavy, space)
+        val base = mid - (small * 0.72f + between + big * 0.72f) / 2 + small * 0.72f
+        text(name, x, base, small, color, body, space)
+        text(words, x, base + between + big * 0.72f, big, color, heavy, space)
     }
 
     /** How much of its goal a number has reached. Null for one that has no goal. */
@@ -165,7 +195,9 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         Block.TOTAL -> ((data?.totalKcal ?: 0.0) / s.goalKcal).toFloat()
         Block.FLOORS -> ((data?.floors ?: 0.0) / s.goalFloors).toFloat()
         Block.SLEEP -> (data?.sleepMinutes ?: 0L).toFloat() / s.goalSleep
-        Block.HEART, Block.RESTING, Block.ACTIVE -> null
+        Block.HEART, Block.RESTING, Block.ACTIVE, Block.HRV, Block.BREATHING -> null
+        // Its bar shows the stages, so it is colored but not filled
+        Block.STAGES -> 0f
     }
 
     private fun value(b: Block): String = when (b) {
@@ -190,7 +222,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         steps(RectF(r.left, r.top, right, r.bottom))
     }
 
-    private fun steps(r: RectF, time: String? = null) {
+    private fun steps(r: RectF, time: String? = null, instead: String? = null) {
         pill(r, pal.pill)
         val h = r.height()
         val icon = min(h * 0.46f, 26f) * k
@@ -199,7 +231,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         val x = r.left + pad + icon + pad * 0.6f
         val room = r.right - pad - x
         val steps = data?.steps
-        val main = steps?.let { NumberFormat.getIntegerInstance().format(it) } ?: "–"
+        val main = instead ?: steps?.let { NumberFormat.getIntegerInstance().format(it) } ?: "–"
         val goal = " / " + short(s.goal.toDouble())
         val full = fit(main, bold, min(h * 0.35f, 30f) * k, room)
         // A little smaller, if that makes room for the goal
@@ -213,7 +245,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         val block = big * 0.72f + 8f + dotsH + if (time == null) 0f else 6f + timeSize * 0.75f
         val base = r.centerY() - block / 2 + big * 0.72f
         text(main, x, base, big, pal.onPill, bold, room)
-        if (goalFits) text(goal, x + mainW, base, goalSize, pal.onPillSoft, body, room)
+        if (goalFits && instead == null) text(goal, x + mainW, base, goalSize, pal.onPillSoft, body, room)
         if (time != null) text(time, x, base + 8f + dotsH + 6f + timeSize * 0.75f, timeSize, pal.onPillSoft, body, room)
         // Ten dots: each is a tenth of the goal
         val part = (steps ?: 0L).toFloat() / s.goal
@@ -260,6 +292,9 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
             Stat.SLEEP -> data?.sleepMinutes?.let { "${it / 60}h ${it % 60}m" }
             Stat.RESTING -> data?.resting?.toString()
             Stat.FLOORS -> data?.floors?.let { it.roundToInt().toString() }
+            Stat.STAGES -> data?.deep?.let { "${it / 60}h ${it % 60}m" + if (s.fitLayout == FitLayout.CARDS) " deep" else "" }
+            Stat.HRV -> data?.hrv?.let { "${it.roundToInt()} ms" }
+            Stat.BREATHING -> data?.breaths?.let { "${it.roundToInt()} brpm" }
         } ?: "–"
 
     private fun iconAndText(r: RectF, res: Int, value: String) {

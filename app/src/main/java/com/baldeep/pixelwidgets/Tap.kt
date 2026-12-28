@@ -37,7 +37,7 @@ object Tap {
 
     fun intent(ctx: Context, tap: String): PendingIntent {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        if (tap == REFRESH) return PendingIntent.getBroadcast(ctx, 3, Intent(ctx, RefreshReceiver::class.java), flags)
+        if (tap == REFRESH) return PendingIntent.getBroadcast(ctx, 3, Intent(ctx, RefreshReceiver::class.java).addFlags(Intent.FLAG_RECEIVER_FOREGROUND), flags)
         val open = when (tap) {
             ALARMS -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
             SETTINGS -> null

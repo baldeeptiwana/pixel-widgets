@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -44,6 +45,7 @@ import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
+import java.util.Date
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -127,7 +129,7 @@ fun HomeContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Pixel Widgets", style = MaterialTheme.typography.headlineLarge)
-        HealthCard(granted, data, onConnect, onAsk)
+        HealthCard(granted, data, failure, onConnect, onAsk)
         if (!granted.isNullOrEmpty() && data != null && !data.isEmpty && gaps.isNotEmpty()) GapsCard(gaps)
         if (!granted.isNullOrEmpty() && (data == null || data.isEmpty)) NoNumbersCard(sharing, data != null, others, failure, onConnect)
         Text("Make a new widget", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
@@ -148,7 +150,7 @@ fun HomeContent(
         }
         Text(
             "Your health numbers stay on this phone. The app goes online only for the clock's weather and city search, from Open-Meteo.com, and sends only the city. It reads steps, distance, floors, " +
-                "calories, heart rate and sleep only to show them on the widget.",
+                "calories, heart rate, its variability, breathing rate and sleep only to show them on the widget.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -156,8 +158,9 @@ fun HomeContent(
 }
 
 @Composable
-private fun HealthCard(granted: Set<String>?, data: FitData?, onConnect: () -> Unit, onAsk: () -> Unit) {
+private fun HealthCard(granted: Set<String>?, data: FitData?, failure: String?, onConnect: () -> Unit, onAsk: () -> Unit) {
     if (granted == null) return
+    val ctx = LocalContext.current
     val missing = Health.permissions - granted
     Card(
         shape = RoundedCornerShape(28.dp),
@@ -174,7 +177,7 @@ private fun HealthCard(granted: Set<String>?, data: FitData?, onConnect: () -> U
                 }
                 missing.isNotEmpty() -> {
                     Text("Some access is off", style = MaterialTheme.typography.titleMedium)
-                    Text("Sleep and resting heart rate are new and need your OK. Background access keeps the numbers fresh while this app is closed.", style = MaterialTheme.typography.bodyMedium)
+                    Text("Heart rate variability and breathing rate are new. Allow them only if you want them on the widget. Background access keeps the numbers fresh while this app is closed.", style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = onAsk) { Text("Allow the rest") }
                         FilledTonalButton(onClick = onConnect) { Text("Open Health Connect") }
@@ -186,8 +189,13 @@ private fun HealthCard(granted: Set<String>?, data: FitData?, onConnect: () -> U
                     Text(
                         if (data == null || data.isEmpty) "This app is allowed to read your numbers."
                         else if (steps == null) "No steps yet today."
-                        else "%,d steps read today. Numbers refresh every 15 minutes or so, or when you tap the steps on the widget.".format(steps),
+                        else "%,d steps read today.".format(steps) + (data.asOf?.let { " Google Health's newest reading here is from " + DateFormat.getTimeFormat(ctx).format(Date(it)) + "." } ?: ""),
                         style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (failure != null) Text("The last try to read them failed. Health Connect said: $failure", style = MaterialTheme.typography.bodyMedium)
+                    else if (data != null && !data.isEmpty) Text(
+                        "Is Google Health ahead of the widget? It shares about every 15 minutes. To make it share now, pull down on its Today tab, then tap the widget.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

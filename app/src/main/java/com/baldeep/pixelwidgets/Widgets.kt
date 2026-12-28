@@ -18,9 +18,13 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Date
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 
 object ClockViews {
@@ -125,12 +129,12 @@ object ClockViews {
 }
 
 object FitViews {
-    fun build(ctx: Context, s: Style, data: FitData?, problem: String?, w: Float, h: Float): RemoteViews {
+    fun build(ctx: Context, s: Style, data: FitData?, problem: String?, w: Float, h: Float, note: String? = null): RemoteViews {
         val tall = h >= FitRenderer.TALL
         val blocks = tall && s.fitLayout == FitLayout.BLOCKS
         val root = RemoteViews(ctx.packageName, if (blocks) R.layout.fit_root_blocks else if (tall) R.layout.fit_root_tall else R.layout.fit_root)
-        root.setImageViewBitmap(R.id.img, FitRenderer(ctx, s, data, problem).draw(w, h))
-        root.setContentDescription(R.id.img, problem ?: FitRenderer.describe(s, data))
+        root.setImageViewBitmap(R.id.img, FitRenderer(ctx, s, data, problem, note).draw(w, h))
+        root.setContentDescription(R.id.img, problem ?: note ?: FitRenderer.describe(s, data))
         root.setOnClickPendingIntent(R.id.tap_steps, Tap.intent(ctx, if (problem == null) s.tapSteps else Tap.SETTINGS))
         val rest = Tap.intent(ctx, if (problem == null) s.tapRest else Tap.SETTINGS)
         root.setOnClickPendingIntent(R.id.tap_rest, rest)
@@ -178,6 +182,13 @@ object Widgets {
         if (kind == Kind.FOLDER) FolderViews.drawn(ctx, id, FolderViews.state(ctx, s, w, h))
     }
 
+    /** The Fitbit widgets alone. [note]: a few words in place of "Steps", which tell what a tap did. */
+    fun updateFit(ctx: Context, note: String? = null) = ids(ctx, Kind.FIT).forEach { id ->
+        val (w, h) = size(ctx, id)
+        AppWidgetManager.getInstance(ctx)
+            .updateAppWidget(id, FitViews.build(ctx, Styles.load(ctx, Kind.FIT, id), Health.saved(ctx), Health.problem(ctx), w, h, note))
+    }
+
     fun updateAll(ctx: Context) = Kind.entries.forEach { kind -> ids(ctx, kind).forEach { if (kind != Kind.FOLDER || !folderIsFresh(ctx, it)) update(ctx, kind, it) } }
 
     private fun folderIsFresh(ctx: Context, id: Int): Boolean {
@@ -197,10 +208,14 @@ object Widgets {
     /** [weatherAge]: how old, in minutes, the weather may be before it is fetched anew. */
     suspend fun refresh(ctx: Context, weatherAge: Int = 25) {
         Health.refresh(ctx)
+        updateAll(ctx)
+        refreshWeather(ctx, weatherAge)
+    }
+
+    suspend fun refreshWeather(ctx: Context, weatherAge: Int) {
         val skies = Kind.entries.flatMap { k -> ids(ctx, k).map { k to Styles.load(ctx, k, it) } }
             .filter { (_, s) -> s.scheme == Scheme.SKY && s.weather }
         val cities = skies.flatMap { (k, s) -> if (k != Kind.CLOCK || s.layout == ClockLayout.SOLO) listOf(s.city1) else listOf(s.city1, s.city2) }
-        updateAll(ctx)
         if (cities.isEmpty()) return
         Weather.refresh(ctx, cities, weatherAge * 60_000L)
         updateAll(ctx)
@@ -215,16 +230,47 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
     }
 }
 
-/** A tap on the Fitbit widget. */
+/** A tap that asks for new numbers. The widget says at once that it looks, and then what it found. */
 class RefreshReceiver : BroadcastReceiver() {
-    override fun onReceive(ctx: Context, intent: Intent) = inBackground(ctx.applicationContext, 1)
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val app = ctx.applicationContext
+        val tap = taps.incrementAndGet()
+        // Android allows ten seconds in all
+        inBackground(9500) {
+            Widgets.updateFit(app, "Checking…")
+            try {
+                coroutineScope {
+                    launch { withTimeoutOrNull(7000) { Widgets.refreshWeather(app, 1) } }
+                    val read = withTimeoutOrNull(6000) { Health.refresh(app) } ?: Read.FAILED
+                    if (taps.get() == tap) Widgets.updateFit(app, said(app, read))
+                    delay(2800)
+                }
+            } finally {
+                if (taps.get() == tap) Widgets.updateFit(app)
+            }
+        }
+    }
+
+    companion object {
+        private val taps = AtomicInteger()
+
+        /** The time tells how far Google Health has shared, which can be behind its own screen. */
+        fun said(ctx: Context, read: Read): String {
+            val time = Health.saved(ctx)?.asOf?.let { DateFormat.getTimeFormat(ctx).format(Date(it)) }
+            return when (read) {
+                Read.NEWER -> "Updated"
+                Read.SAME -> if (time == null) "Nothing newer" else "Newest: $time"
+                Read.FAILED -> "Couldn't read"
+            }
+        }
+    }
 }
 
-private fun BroadcastReceiver.inBackground(ctx: Context, weatherAge: Int = 25) {
+fun BroadcastReceiver.inBackground(limit: Long = 8000, work: suspend () -> Unit) {
     val pending = goAsync()
     CoroutineScope(Dispatchers.Default).launch {
         try {
-            withTimeoutOrNull(8000) { Widgets.refresh(ctx, weatherAge) }
+            withTimeoutOrNull(limit) { work() }
         } finally {
             pending?.finish()
         }
@@ -235,7 +281,7 @@ abstract class BaseProvider(private val kind: Kind) : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) {
         ids.forEach { Widgets.update(ctx, kind, it) }
         Widgets.schedule(ctx)
-        inBackground(ctx.applicationContext)
+        inBackground { Widgets.refresh(ctx.applicationContext) }
     }
 
     override fun onAppWidgetOptionsChanged(ctx: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
