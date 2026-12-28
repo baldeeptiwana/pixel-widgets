@@ -230,7 +230,7 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
     private fun descent(weight: Int, size: Float) = paints[weight].fontMetrics.descent * size / 100f
 
     private fun text(c: Canvas, t: String, x: Float, base: Float, size: Float, color: Int, weight: Int) {
-        c.drawText(t, x, base, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        c.drawText(t, x, base, Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
             typeface = paints[weight].typeface
             fontFeatureSettings = "tnum"
             textSize = size

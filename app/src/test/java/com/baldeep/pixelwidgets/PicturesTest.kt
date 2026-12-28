@@ -125,6 +125,17 @@ class PicturesTest {
     }
 
     @Test
+    fun oneByDay() = under(2, 0, 14.0) {
+        // One of these two cities, half the world apart, has day whenever this runs
+        val s = Style.clock.withSky().copy(lat1 = 0.0, lon1 = 0.0, lat2 = 0.0, lon2 = 180.0)
+        captureRoboImage("build/pictures/sky-day.png") { AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            WidgetPreview(Kind.CLOCK, s, day, 360f, 92f)
+            WidgetPreview(Kind.CLOCK, s.copy(drawing = true, words = true, tempPlace = Place.BOTTOM_LEFT, tempSize = 44), day, 360f, 190f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(font = WidgetFont.ANTON), day, 360f, 92f, 2)
+        } } } }
+    }
+
+    @Test
     fun editorWeather() = under(2, 0) {
         captureRoboImage("build/pictures/editor-weather.png") { AppTheme { Surface { Editor(Kind.CLOCK, Style.clock.withSky(), day, 360f, 92f, true, 2, {}, {}) } } }
     }

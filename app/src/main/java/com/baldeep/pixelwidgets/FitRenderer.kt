@@ -19,7 +19,8 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
     private val pal = palette(ctx, s)
     private val density = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val type = Paint(Paint.ANTI_ALIAS_FLAG).apply { fontFeatureSettings = "tnum" }
+    // Linear, as the canvas is scaled: else each letter's place is rounded to a whole dp
+    private val type = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply { fontFeatureSettings = "tnum" }
     private val body: Typeface = ctx.resources.getFont(s.font.fonts[min(s.weight, 1)])
     private val bold: Typeface = ctx.resources.getFont(s.font.fonts[max(s.weight, 1)])
     private val k = s.scale / 100f
