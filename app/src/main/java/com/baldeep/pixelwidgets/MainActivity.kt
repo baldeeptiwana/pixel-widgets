@@ -105,6 +105,7 @@ private fun Home() {
         sharing = remember(visit) { Health.sharing(ctx) },
         others = remember(visit) { Health.others(ctx) },
         failure = remember(visit) { Health.failure(ctx) },
+        gaps = remember(visit) { data?.let { Health.gaps(ctx, it) } ?: emptyList() },
     )
 }
 
@@ -118,6 +119,7 @@ fun HomeContent(
     sharing: Sharing = Sharing.ON,
     others: List<String> = emptyList(),
     failure: String? = null,
+    gaps: List<Pair<String, Boolean>> = emptyList(),
 ) {
     val ctx = LocalContext.current
     Column(
@@ -126,6 +128,7 @@ fun HomeContent(
     ) {
         Text("Pixel Widgets", style = MaterialTheme.typography.headlineLarge)
         HealthCard(granted, data, onConnect, onAsk)
+        if (!granted.isNullOrEmpty() && data != null && !data.isEmpty && gaps.isNotEmpty()) GapsCard(gaps)
         if (!granted.isNullOrEmpty() && (data == null || data.isEmpty)) NoNumbersCard(sharing, data != null, others, failure, onConnect)
         Text("Make a new widget", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         val real = data?.takeIf { !it.isEmpty }
@@ -224,6 +227,27 @@ private fun NoNumbersCard(sharing: Sharing, answered: Boolean, others: List<Stri
                 }
                 FilledTonalButton(onClick = onConnect) { Text("Health Connect") }
             }
+        }
+    }
+}
+
+/** Names the numbers that did not come, and tells a switch that is off from a number that is only late. */
+@Composable
+private fun GapsCard(gaps: List<Pair<String, Boolean>>) {
+    val ctx = LocalContext.current
+    val (late, off) = gaps.partition { it.second }
+    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Some numbers are missing", style = MaterialTheme.typography.titleMedium)
+            if (off.isNotEmpty()) Text(
+                "Google Health isn't allowed to share: ${off.joinToString { it.first }}.\nIn Health Connect, open App permissions, then Google Health, and allow it to write them.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (late.isNotEmpty()) Text(
+                "Allowed, but not sent yet today: ${late.joinToString { it.first }}.\nPull down on the Today tab in Google Health, then come back here.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            FilledTonalButton(onClick = { ctx.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)) }) { Text("Open Health Connect") }
         }
     }
 }

@@ -121,6 +121,17 @@ object Health {
         return if (any) Sharing.ON else Sharing.OFF
     }
 
+    /** The numbers that are missing today although others came, and whether Google Health may write each. */
+    fun gaps(ctx: Context, d: FitData): List<Pair<String, Boolean>> = listOf(
+        Triple("distance", "DISTANCE", d.meters == null),
+        Triple("calories", "TOTAL_CALORIES_BURNED", d.totalKcal == null),
+        Triple("sleep", "SLEEP", d.sleepMinutes == null),
+        Triple("heart rate", "HEART_RATE", d.bpm == null),
+        Triple("resting heart rate", "RESTING_HEART_RATE", d.resting == null),
+    ).filter { it.third }.map { (name, permission, _) ->
+        name to (ctx.packageManager.checkPermission("android.permission.health.WRITE_$permission", GOOGLE_HEALTH) == PackageManager.PERMISSION_GRANTED)
+    }
+
     /** Why the widget has no numbers at all, in a few words. Null if it has some, or if they are only on their way. */
     fun problem(ctx: Context): String? {
         if (!connected(ctx)) return "Tap to connect Health Connect"
@@ -244,29 +255,34 @@ object Health {
             )
         ).associate { it.startTime.toLocalDate() to (it.result[StepsRecord.COUNT_TOTAL] ?: 0L) }
 
-        val beat = if (HealthPermission.getReadPermission(HeartRateRecord::class) in ok) {
+        // A phone has no pulse sensor, so a heart reading from any source is one from the wrist
+        suspend fun beatBy(by: Set<DataOrigin>) = if (HealthPermission.getReadPermission(HeartRateRecord::class) in ok) {
             client.readRecords(
                 ReadRecordsRequest(
                     HeartRateRecord::class,
                     TimeRangeFilter.between(Instant.now().minus(12, ChronoUnit.HOURS), Instant.now()),
-                    dataOriginFilter = from,
+                    dataOriginFilter = by,
                     ascendingOrder = false,
                     pageSize = 1,
                 )
             ).records.firstOrNull()?.samples?.maxByOrNull { it.time }
         } else null
 
-        val resting = if (HealthPermission.getReadPermission(RestingHeartRateRecord::class) in ok) {
+        suspend fun restingBy(by: Set<DataOrigin>) = if (HealthPermission.getReadPermission(RestingHeartRateRecord::class) in ok) {
             client.readRecords(
                 ReadRecordsRequest(
                     RestingHeartRateRecord::class,
-                    TimeRangeFilter.between(start.minusDays(1), now),
-                    dataOriginFilter = from,
+                    // To the end of today, as the day's value may carry a time later than now
+                    TimeRangeFilter.between(start.minusDays(1), start.plusDays(1)),
+                    dataOriginFilter = by,
                     ascendingOrder = false,
                     pageSize = 1,
                 )
             ).records.firstOrNull()?.beatsPerMinute
         } else null
+
+        val beat = beatBy(from) ?: beatBy(emptySet())
+        val resting = restingBy(from) ?: restingBy(emptySet())
 
         // Last night: the longest sleep that ended today
         val sleep = if (HealthPermission.getReadPermission(SleepSessionRecord::class) in ok) {

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.format.DateFormat
@@ -23,6 +24,8 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
     private val type = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply { fontFeatureSettings = "tnum" }
     private val body: Typeface = ctx.resources.getFont(s.font.fonts[min(s.weight, 1)])
     private val bold: Typeface = ctx.resources.getFont(s.font.fonts[max(s.weight, 1)])
+    /** The numbers on the blocks, always in bold. */
+    private val heavy: Typeface = ctx.resources.getFont(s.font.fonts[2])
     private val k = s.scale / 100f
     private lateinit var c: Canvas
 
@@ -32,6 +35,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         c.scale(density, density)
         when {
             problem != null -> note(RectF(0f, 0f, w, h), problem)
+            s.fitLayout == FitLayout.BLOCKS -> blocks(w, h)
             h >= TALL -> twoCards(w, h)
             else -> oneCard(w, h)
         }
@@ -82,6 +86,99 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
             if (shown.size % 2 == 1 && i == shown.lastIndex && cols == 2) r.right = right.right
             if (st == null) heart(r) else stat(r, st)
         }
+    }
+
+    /** A block for each number, filled from the left as far as its goal is reached. */
+    private fun blocks(w: Float, h: Float) {
+        val tall = h >= TALL
+        val pad = if (tall) 12f else 8f
+        val gap = if (tall) 8f else 6f
+        card(RectF(0f, 0f, w, h))
+        var top = pad
+        if (tall) {
+            val size = 13f * k
+            val head = data?.asOf?.takeIf { s.showTime }?.let { "Updated " + DateFormat.getTimeFormat(ctx).format(Date(it)) } ?: "Today"
+            text(head, (w - width(head, bold, size)) / 2, pad + 13f, size, pal.ink, bold, w - 80f)
+            icon(R.drawable.ic_refresh, w - pad - 24f, pad - 1f, 18f, pal.ink)
+            top += 26f
+        }
+        val wanted = listOf(Block.STEPS) + (if (s.showHeart) listOf(Block.HEART) else emptyList()) + s.stats.map { Block.valueOf(it.name) }
+        val room = h - top - pad
+        val perRow = max(1, ((w - 2 * pad + gap) / (92f + gap)).toInt()).coerceAtMost(3)
+        // Two to a row look best. Three, if the rows would get too low.
+        val most = max(1, ((room + gap) / ((if (tall) 52f else 34f) + gap)).toInt())
+        val rows = min(most, (wanted.size + min(2, perRow) - 1) / min(2, perRow))
+        val shown = wanted.take(rows * perRow)
+        val rowH = (room - gap * (rows - 1)) / rows
+        var at = 0
+        for (r in 0 until rows) {
+            // The first rows get fewer blocks, so that the steps have the most room
+            val n = (shown.size - at) / (rows - r)
+            val each = (w - 2 * pad - gap * (n - 1)) / n
+            val y = top + r * (rowH + gap)
+            repeat(n) { i ->
+                val x = pad + i * (each + gap)
+                block(RectF(x, y, x + each, y + rowH), shown[at++])
+            }
+        }
+    }
+
+    private fun block(r: RectF, b: Block) {
+        val part = progress(b)
+        val look = blockPalette(ctx, s, b, plain = part == null)
+        val h = r.height()
+        val q = min(s.corner * 0.85f, h / 2)
+        val shape = Path().apply { addRoundRect(r, q, q, Path.Direction.CW) }
+        fill.clearShadowLayer()
+        fill.color = look.track
+        c.drawPath(shape, fill)
+        if (part != null && part > 0f) {
+            c.save()
+            c.clipRect(r.left, r.top, r.left + r.width() * part.coerceAtMost(1f), r.bottom)
+            fill.color = look.fill
+            c.drawPath(shape, fill)
+            c.restore()
+        }
+        val two = h >= 46f
+        val narrow = r.width() < 130f
+        val inset = if (two) 6f else 4f
+        val chipW = if (narrow) 26f else if (two) 34f else 30f
+        val chip = RectF(r.left + inset, r.top + inset, r.left + inset + chipW, r.bottom - inset)
+        val cq = min(max(q - inset, 4f), chipW / 2)
+        fill.color = look.chip
+        c.drawRoundRect(chip, cq, cq, fill)
+        val pic = min(chipW * 0.66f, chip.height() * 0.7f)
+        icon(b.icon, chip.centerX() - pic / 2, chip.centerY() - pic / 2, pic, look.icon)
+        val x = chip.right + if (narrow) 7f else 10f
+        val space = r.right - x - if (narrow) 6f else 10f
+        val words = value(b)
+        if (!two) {
+            val size = fit(words, heavy, min(h * 0.46f, 18f) * k, space)
+            return text(words, x, r.centerY() + size * 0.355f, size, look.text, heavy, space)
+        }
+        val small = fit(b.label, body, min(h * 0.21f, 13f) * k, space)
+        val big = fit(words, heavy, min(h * 0.36f, 23f) * k, space)
+        val between = h * 0.1f
+        val base = r.centerY() - (small * 0.72f + between + big * 0.72f) / 2 + small * 0.72f
+        text(b.label, x, base, small, look.text, body, space)
+        text(words, x, base + between + big * 0.72f, big, look.text, heavy, space)
+    }
+
+    /** How much of its goal a number has reached. Null for one that has no goal. */
+    private fun progress(b: Block): Float? = when (b) {
+        Block.STEPS -> (data?.steps ?: 0L).toFloat() / s.goal
+        Block.DISTANCE -> ((data?.meters ?: 0.0) / s.goalMeters).toFloat()
+        Block.TOTAL -> ((data?.totalKcal ?: 0.0) / s.goalKcal).toFloat()
+        Block.FLOORS -> ((data?.floors ?: 0.0) / s.goalFloors).toFloat()
+        Block.SLEEP -> (data?.sleepMinutes ?: 0L).toFloat() / s.goalSleep
+        Block.HEART, Block.RESTING, Block.ACTIVE -> null
+    }
+
+    private fun value(b: Block): String = when (b) {
+        Block.STEPS -> data?.steps?.let { NumberFormat.getIntegerInstance().format(it) } ?: "–"
+        Block.HEART -> data?.bpm?.let { "$it bpm" } ?: "–"
+        Block.RESTING -> data?.resting?.let { "$it bpm" } ?: "–"
+        else -> value(Stat.valueOf(b.name))
     }
 
     // --- The parts
@@ -156,7 +253,10 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
 
     private fun stat(r: RectF, st: Stat) {
         pill(r, pal.pill)
-        val value = when (st) {
+        iconAndText(r, st.icon, value(st))
+    }
+
+    private fun value(st: Stat): String = when (st) {
             Stat.DISTANCE -> data?.meters?.let {
                 val v = if (s.miles) it / 1609.344 else it / 1000
                 String.format(Locale.getDefault(), if (v < 10) "%.1f" else "%.0f", v) + if (s.miles) " mi" else " km"
@@ -167,8 +267,6 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
             Stat.RESTING -> data?.resting?.toString()
             Stat.FLOORS -> data?.floors?.let { it.roundToInt().toString() }
         } ?: "–"
-        iconAndText(r, st.icon, value)
-    }
 
     private fun iconAndText(r: RectF, res: Int, value: String) {
         val icon = min(r.height() * 0.5f, 20f) * k

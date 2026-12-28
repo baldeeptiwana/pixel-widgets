@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import org.json.JSONObject
+import kotlin.math.min
 
 enum class Kind { CLOCK, FIT }
 
@@ -35,6 +36,20 @@ enum class Stat(val label: String, val icon: Int) {
     FLOORS("Floors", R.drawable.ic_floors),
     SLEEP("Sleep last night", R.drawable.ic_sleep),
     RESTING("Resting heart rate", R.drawable.ic_resting),
+}
+
+enum class FitLayout(val label: String) { BLOCKS("Filled blocks"), CARDS("Two cards") }
+
+/** The numbers that can have a block. [color] is what its block starts with. */
+enum class Block(val label: String, val icon: Int, val color: Int) {
+    STEPS("Steps", R.drawable.ic_steps, 0xFF00A896.toInt()),
+    HEART("Heart rate", R.drawable.ic_heart, 0xFFE8506E.toInt()),
+    DISTANCE("Distance", R.drawable.ic_distance, 0xFF2E9BD6.toInt()),
+    ACTIVE("Active cal", R.drawable.ic_active, 0xFFF08A24.toInt()),
+    TOTAL("Cal burned", R.drawable.ic_total, 0xFFF08A24.toInt()),
+    FLOORS("Floors", R.drawable.ic_floors, 0xFF6BA53A.toInt()),
+    SLEEP("Sleep", R.drawable.ic_sleep, 0xFF9A6BE0.toInt()),
+    RESTING("Resting", R.drawable.ic_resting, 0xFF57B96A.toInt()),
 }
 
 /** In place of a color: chosen by the look, or taken from the wallpaper. Neither is a color that can be picked, as both are see-through. */
@@ -91,6 +106,14 @@ data class Style(
     val miles: Boolean = true,
     val stats: List<Stat> = listOf(Stat.DISTANCE, Stat.TOTAL, Stat.SLEEP),
     val showHeart: Boolean = true,
+    val fitLayout: FitLayout = FitLayout.BLOCKS,
+    /** Block colors that the person picked. The others keep [Block.color]. */
+    val blockColors: Map<Block, Int> = emptyMap(),
+    /** What fills a block, beside the step goal: meters, kilocalories, floors and minutes of sleep. */
+    val goalMeters: Int = 8000,
+    val goalKcal: Int = 2200,
+    val goalFloors: Int = 10,
+    val goalSleep: Int = 480,
     val showWeek: Boolean = true,
     val showTime: Boolean = true,
     /** What a tap does: one of [Tap]'s words, or the package name of an app. */
@@ -106,7 +129,7 @@ data class Style(
         scheme = other.scheme, customColor = other.customColor, cardOpacity = other.cardOpacity,
         pillOpacity = other.pillOpacity, ink = other.ink, corner = other.corner, font = other.font,
         weight = other.weight, shadow = other.shadow, pillColor = other.pillColor, accent = other.accent,
-        tone = other.tone,
+        tone = other.tone, blockColors = other.blockColors,
     )
 
     fun toJson(): String = JSONObject().apply {
@@ -119,6 +142,9 @@ data class Style(
         put("name1", name1); put("zone1", zone1); put("name2", name2); put("zone2", zone2)
         put("hours", hours); put("showNames", showNames); put("showDate", showDate)
         put("goal", goal); put("miles", miles); put("stats", stats.joinToString(",") { it.name })
+        put("fitLayout", fitLayout.name)
+        put("blockColors", JSONObject().apply { blockColors.forEach { (b, c) -> put(b.name, c) } })
+        put("goalMeters", goalMeters); put("goalKcal", goalKcal); put("goalFloors", goalFloors); put("goalSleep", goalSleep)
         put("showHeart", showHeart); put("showWeek", showWeek)
         lat1?.let { put("lat1", it) }; lon1?.let { put("lon1", it) }
         lat2?.let { put("lat2", it) }; lon2?.let { put("lon2", it) }
@@ -186,6 +212,12 @@ data class Style(
                 stats = if (o.has("stats") && !(o.optInt("version", 1) < 2 && o.getString("stats") == "DISTANCE,ACTIVE,TOTAL")) o.getString("stats").split(",")
                     .mapNotNull { n -> Stat.entries.firstOrNull { it.name == n } } else d.stats,
                 showHeart = o.optBoolean("showHeart", d.showHeart),
+                fitLayout = pick(o.optString("fitLayout"), d.fitLayout),
+                blockColors = o.optJSONObject("blockColors")?.let { m -> Block.entries.filter { m.has(it.name) }.associateWith { m.getInt(it.name) } } ?: d.blockColors,
+                goalMeters = o.optInt("goalMeters", d.goalMeters).coerceAtLeast(1),
+                goalKcal = o.optInt("goalKcal", d.goalKcal).coerceAtLeast(1),
+                goalFloors = o.optInt("goalFloors", d.goalFloors).coerceAtLeast(1),
+                goalSleep = o.optInt("goalSleep", d.goalSleep).coerceAtLeast(1),
                 showWeek = o.optBoolean("showWeek", d.showWeek),
                 showTime = o.optBoolean("showTime", d.showTime),
                 tapClock = o.optString("tapClock", d.tapClock),
@@ -349,5 +381,42 @@ fun fitPalette(ctx: Context, s: Style): FitPalette {
         onPillSoft = alpha(onPill, 0.72f),
         faint = alpha(onPill, 0.24f),
         accent = accentOn(lightPill, onPill),
+    )
+}
+
+/** One block's colors: [fill] over [track], with the icon on a [chip]. */
+class BlockPalette(val track: Int, val fill: Int, val chip: Int, val icon: Int, val text: Int)
+
+private fun toward(c: Int, to: Int, ok: (Float) -> Boolean): Int {
+    var t = 0f
+    while (t < 1f && !ok(Color.luminance(mix(c, to, t)))) t += 0.04f
+    return mix(c, to, min(t, 1f))
+}
+
+/**
+ * Any color, made into a block that can be read: on a dark card a deep fill under light text, on a light card
+ * the reverse. [plain]: a number with no goal, whose block has only a tinted icon.
+ */
+fun blockPalette(ctx: Context, s: Style, b: Block, plain: Boolean): BlockPalette {
+    val lightCard = s.cardOpacity >= 35 && isLight(cardColor(ctx, s))
+    val base = when (s.accent) {
+        AUTO -> s.blockColors[b] ?: b.color
+        FROM_WALLPAPER -> ctx.getColor(android.R.color.system_accent1_400)
+        else -> s.accent
+    }
+    val icon = if (lightCard) toward(base, Color.BLACK) { it < 0.12f } else toward(base, Color.WHITE) { it > 0.42f }
+    if (plain) {
+        val f = fitPalette(ctx, s)
+        val track = if (s.cardOpacity < 35 && s.pillColor == AUTO) 0x73000000 else f.pill
+        return BlockPalette(track, track, f.strongPill, icon, f.onPill)
+    }
+    val fill = if (lightCard) toward(toward(base, Color.WHITE) { it > 0.45f }, Color.BLACK) { it < 0.62f }
+    else toward(toward(base, Color.BLACK) { it < 0.13f }, Color.WHITE) { it > 0.07f }
+    return BlockPalette(
+        track = if (lightCard) mix(fill, Color.WHITE, 0.55f) else mix(fill, Color.BLACK, 0.45f),
+        fill = fill,
+        chip = if (lightCard) mix(fill, Color.WHITE, 0.85f) else mix(fill, Color.BLACK, 0.72f),
+        icon = icon,
+        text = if (s.ink != 0) s.ink else if (lightCard) mix(base, Color.BLACK, 0.85f) else mix(base, Color.WHITE, 0.88f),
     )
 }

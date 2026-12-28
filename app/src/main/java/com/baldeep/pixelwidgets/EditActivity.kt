@@ -7,6 +7,7 @@ import android.graphics.Color as AColor
 import android.os.Bundle
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -56,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,16 +95,24 @@ class EditActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    var style by remember { mutableStateOf(Styles.load(this@EditActivity, kind, id)) }
+                    // A draft, kept when the phone is turned. The Home screen gets it only with Done or Save.
+                    var style by rememberSaveable(stateSaver = draft(kind)) { mutableStateOf(Styles.load(this@EditActivity, kind, id)) }
+                    var leaving by rememberSaveable { mutableStateOf(false) }
+                    fun save() {
+                        Styles.save(this@EditActivity, kind, id, style)
+                        if (id != 0) Widgets.update(this@EditActivity, kind, id)
+                    }
+                    fun leave() {
+                        if (style == Styles.load(this@EditActivity, kind, id)) finish() else leaving = true
+                    }
+                    BackHandler { leave() }
+                    if (leaving) LeaveDialog({ leaving = false }, { finish() }) { save(); finish() }
                     val real = Health.saved(this@EditActivity)?.takeIf { !it.isEmpty }
                     Editor(
-                        kind, style, real ?: FitData.sample, w, h, placed = id != 0, sample = real == null, onBack = { finish() },
-                        onChange = {
-                            style = it
-                            Styles.save(this@EditActivity, kind, id, it)
-                            if (id != 0) Widgets.update(this@EditActivity, kind, id)
-                        },
+                        kind, style, real ?: FitData.sample, w, h, placed = id != 0, sample = real == null, onBack = { leave() },
+                        onChange = { style = it },
                         onDone = {
+                            save()
                             if (id == 0) addToHome(this@EditActivity, kind)
                             finish()
                         },
@@ -112,6 +122,17 @@ class EditActivity : ComponentActivity() {
         }
     }
 }
+
+private fun draft(kind: Kind) = Saver<Style, String>({ it.toJson() }, { Style.fromJson(it, Style.default(kind)) })
+
+@Composable
+fun LeaveDialog(stay: () -> Unit, discard: () -> Unit, save: () -> Unit) = AlertDialog(
+    onDismissRequest = stay,
+    title = { Text("Save your changes?") },
+    text = { Text("Your Home screen still has the look from before.") },
+    confirmButton = { Button(onClick = save) { Text("Save") } },
+    dismissButton = { TextButton(onClick = discard) { Text("Discard") } },
+)
 
 private val bright = Brush.linearGradient(listOf(Color(0xFF12B5C9), Color(0xFF2E7DD7), Color(0xFFD33A5B), Color(0xFFF08A24), Color(0xFFE2BC22)))
 private val dark = Brush.linearGradient(listOf(Color(0xFF0B1220), Color(0xFF1D2B45), Color(0xFF0E1A17)))
@@ -234,10 +255,13 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
     Slide("Card opacity", s.cardOpacity, 0..100, { if (it == 0) "Invisible" else "$it%" }) { set(s.copy(cardOpacity = it)) }
     if (kind == Kind.FIT) {
         // A color of its own at a low opacity would hardly show
-        ColorChoice("Pill color", s.pillColor) { set(s.copy(pillColor = it, pillOpacity = if (it == AUTO) 45 else if (s.pillColor == AUTO) 100 else s.pillOpacity)) }
-        ColorChoice("Icons, dots and bars", s.accent) { set(s.copy(accent = it)) }
+        val blocks = s.fitLayout == FitLayout.BLOCKS
+        Group("Layout") { Chips(FitLayout.entries, { it.label }, { s.fitLayout == it }) { set(s.copy(fitLayout = it)) } }
+        ColorChoice(if (blocks) "Block colors" else "Icons, dots and bars", s.accent, if (blocks) "One for each" else "Automatic") { set(s.copy(accent = it)) }
+        if (blocks && s.accent == AUTO) BlockColors(s, set)
+        ColorChoice(if (blocks) "Blocks without a goal" else "Pill color", s.pillColor) { set(s.copy(pillColor = it, pillOpacity = if (it == AUTO) 45 else if (s.pillColor == AUTO) 100 else s.pillOpacity)) }
     }
-    if (kind == Kind.FIT) Slide("Pill opacity", s.pillOpacity, 0..100, { if (it == 0) "Invisible" else "$it%" }) { set(s.copy(pillOpacity = it)) }
+    if (kind == Kind.FIT) Slide(if (s.fitLayout == FitLayout.BLOCKS) "Opacity of blocks without a goal" else "Pill opacity", s.pillOpacity, 0..100, { if (it == 0) "Invisible" else "$it%" }) { set(s.copy(pillOpacity = it)) }
     Slide("Roundness", s.corner, 0..48, { "$it" }) { set(s.copy(corner = it)) }
     Group("Text color") {
         var custom by remember { mutableStateOf(false) }
@@ -274,13 +298,20 @@ private fun Clocks(s: Style, set: (Style) -> Unit) {
 @Composable
 private fun Numbers(s: Style, set: (Style) -> Unit) {
     Slide("Daily step goal", s.goal / 500, 2..60, { "%,d".format(it * 500) }) { set(s.copy(goal = it * 500)) }
+    if (s.fitLayout == FitLayout.BLOCKS) {
+        val unit = if (s.miles) 1609.344 else 1000.0
+        if (Stat.DISTANCE in s.stats) Slide("Distance goal", (s.goalMeters / unit * 2).roundToInt(), 1..40, { "${it / 2.0} " + if (s.miles) "mi" else "km" }) { set(s.copy(goalMeters = (it * unit / 2).roundToInt())) }
+        if (Stat.TOTAL in s.stats) Slide("Calories goal", s.goalKcal / 50, 20..100, { "%,d".format(it * 50) }) { set(s.copy(goalKcal = it * 50)) }
+        if (Stat.FLOORS in s.stats) Slide("Floors goal", s.goalFloors, 1..50, { "$it" }) { set(s.copy(goalFloors = it)) }
+        if (Stat.SLEEP in s.stats) Slide("Sleep goal", s.goalSleep / 15, 16..48, { "${it / 4}h ${it % 4 * 15}m" }) { set(s.copy(goalSleep = it * 15)) }
+    }
     Group("Show") {
         Text("One row high, the widget fits heart rate and the first three that are on. Make it two rows high for more.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Stat.entries.forEach { st ->
             Toggle(st.label, if (st == Stat.ACTIVE) "Google Health doesn't share this, so it shows a dash" else null, st in s.stats) { on -> set(s.copy(stats = Stat.entries.filter { if (it == st) on else it in s.stats })) }
         }
         Toggle("Heart rate", "The last reading that your Fitbit synced", s.showHeart) { set(s.copy(showHeart = it)) }
-        Toggle("Last 7 days", "Bars, when the widget is two rows high", s.showWeek) { set(s.copy(showWeek = it)) }
+        if (s.fitLayout == FitLayout.CARDS) Toggle("Last 7 days", "Bars, when the widget is two rows high", s.showWeek) { set(s.copy(showWeek = it)) }
         Toggle("Time of the last reading", "Tells how old your Fitbit's last sync is", s.showTime) { set(s.copy(showTime = it)) }
     }
     Group("Distance in") { Chips(listOf(true, false), { if (it) "Miles" else "Kilometers" }, { s.miles == it }) { set(s.copy(miles = it)) } }
@@ -439,13 +470,25 @@ private fun Swatch(name: String, color: Color, on: Boolean, pick: () -> Unit) {
     }
 }
 
+/** Each block's own color, to tap and change. */
+@Composable
+private fun BlockColors(s: Style, set: (Style) -> Unit) {
+    var picking by remember { mutableStateOf<Block?>(null) }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val shown = listOf(Block.STEPS) + (if (s.showHeart) listOf(Block.HEART) else emptyList()) + s.stats.map { Block.valueOf(it.name) }
+        shown.forEach { b -> Swatch(b.label, Color(s.blockColors[b] ?: b.color), b in s.blockColors) { picking = b } }
+    }
+    if (s.blockColors.isNotEmpty()) TextButton(onClick = { set(s.copy(blockColors = emptyMap())) }) { Text("Back to the first colors") }
+    picking?.let { b -> ColorDialog(s.blockColors[b] ?: b.color, { picking = null }) { set(s.copy(blockColors = s.blockColors + (b to it))); picking = null } }
+}
+
 /** Chosen by the look, taken from the wallpaper, or picked. */
 @Composable
-private fun ColorChoice(title: String, value: Int, set: (Int) -> Unit) {
+private fun ColorChoice(title: String, value: Int, auto: String = "Automatic", set: (Int) -> Unit) {
     var custom by remember { mutableStateOf(false) }
     Group(title) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(value == AUTO, { set(AUTO) }, { Text("Automatic") })
+            FilterChip(value == AUTO, { set(AUTO) }, { Text(auto) })
             FilterChip(value == FROM_WALLPAPER, { set(FROM_WALLPAPER) }, { Text("Wallpaper") })
             val own = value != AUTO && value != FROM_WALLPAPER
             FilterChip(own, { custom = true }, { Text("Custom") }, leadingIcon = if (!own) null else {

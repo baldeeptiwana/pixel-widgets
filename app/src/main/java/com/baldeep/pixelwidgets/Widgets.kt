@@ -126,13 +126,16 @@ object ClockViews {
 
 object FitViews {
     fun build(ctx: Context, s: Style, data: FitData?, problem: String?, w: Float, h: Float): RemoteViews {
-        val root = RemoteViews(ctx.packageName, if (h >= FitRenderer.TALL) R.layout.fit_root_tall else R.layout.fit_root)
+        val tall = h >= FitRenderer.TALL
+        val blocks = tall && s.fitLayout == FitLayout.BLOCKS
+        val root = RemoteViews(ctx.packageName, if (blocks) R.layout.fit_root_blocks else if (tall) R.layout.fit_root_tall else R.layout.fit_root)
+        if (blocks) root.setOnClickPendingIntent(R.id.tap_refresh, Tap.intent(ctx, if (problem == null) Tap.REFRESH else Tap.SETTINGS))
         root.setImageViewBitmap(R.id.img, FitRenderer(ctx, s, data, problem).draw(w, h))
         root.setContentDescription(R.id.img, problem ?: FitRenderer.describe(s, data))
         root.setOnClickPendingIntent(R.id.tap_steps, Tap.intent(ctx, if (problem == null) s.tapSteps else Tap.SETTINGS))
         val rest = Tap.intent(ctx, if (problem == null) s.tapRest else Tap.SETTINGS)
         root.setOnClickPendingIntent(R.id.tap_rest, rest)
-        if (h >= FitRenderer.TALL) root.setOnClickPendingIntent(R.id.tap_rest2, rest)
+        if (tall) root.setOnClickPendingIntent(R.id.tap_rest2, rest)
         return root
     }
 }

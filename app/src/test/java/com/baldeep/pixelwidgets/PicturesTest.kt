@@ -20,10 +20,11 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w411dp-h1500dp-420dpi")
 class PicturesTest {
     private val day = FitData.sample
+    private val cards = Style.fit.copy(fitLayout = FitLayout.CARDS)
 
     @Test
     fun styleSurvivesSaving() {
-        val s = Style.clock.copy(name2 = "Patiala's \"home\"", stats = listOf(Stat.FLOORS), goal = 7500, font = WidgetFont.ANTON, pillColor = FROM_WALLPAPER, accent = 0xFFCFC88A.toInt(), tapClock = "com.example.app", showTime = false)
+        val s = Style.clock.copy(name2 = "Patiala's \"home\"", stats = listOf(Stat.FLOORS), goal = 7500, blockColors = mapOf(Block.SLEEP to 0xFF123456.toInt()), goalSleep = 450, fitLayout = FitLayout.CARDS, font = WidgetFont.ANTON, pillColor = FROM_WALLPAPER, accent = 0xFFCFC88A.toInt(), tapClock = "com.example.app", showTime = false)
         assertEquals(s, Style.fromJson(s.toJson(), Style()))
         assertEquals(day, FitData.fromJson(day.toJson()))
         assertEquals(emptyList<Stat>(), Style.fromJson(Style(stats = emptyList()).toJson(), Style()).stats)
@@ -51,14 +52,14 @@ class PicturesTest {
     @Test
     fun fit() = captureRoboImage("build/pictures/fit.png") {
         AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            WidgetPreview(Kind.FIT, Style.fit, day, 360f, 92f)
-            WidgetPreview(Kind.FIT, Style.fit, day, 360f, 190f)
-            WidgetPreview(Kind.FIT, presets(Kind.FIT)[1].apply(Style.fit), day, 360f, 92f)
-            WidgetPreview(Kind.FIT, presets(Kind.FIT)[3].apply(Style.fit).copy(font = WidgetFont.FREDOKA), day.copy(steps = 12345, totalKcal = 12876.0), 360f, 60f)
-            WidgetPreview(Kind.FIT, presets(Kind.FIT)[5].apply(Style.fit).copy(stats = Stat.entries), FitData(day.day, 0), 300f, 92f, 1)
-            WidgetPreview(Kind.FIT, Style.fit.copy(stats = Stat.entries), day, 360f, 200f)
-            WidgetPreview(Kind.FIT, Style.fit.copy(stats = listOf(Stat.DISTANCE, Stat.SLEEP, Stat.RESTING)), day, 360f, 92f)
-            WidgetPreview(Kind.FIT, Style.fit.copy(showHeart = false), null, 170f, 92f, 2)
+            WidgetPreview(Kind.FIT, cards, day, 360f, 92f)
+            WidgetPreview(Kind.FIT, cards, day, 360f, 190f)
+            WidgetPreview(Kind.FIT, presets(Kind.FIT)[1].apply(cards), day, 360f, 92f)
+            WidgetPreview(Kind.FIT, presets(Kind.FIT)[3].apply(cards).copy(font = WidgetFont.FREDOKA), day.copy(steps = 12345, totalKcal = 12876.0), 360f, 60f)
+            WidgetPreview(Kind.FIT, presets(Kind.FIT)[5].apply(cards).copy(stats = Stat.entries), FitData(day.day, 0), 300f, 92f, 1)
+            WidgetPreview(Kind.FIT, cards.copy(stats = Stat.entries), day, 360f, 200f)
+            WidgetPreview(Kind.FIT, cards.copy(stats = listOf(Stat.DISTANCE, Stat.SLEEP, Stat.RESTING)), day, 360f, 92f)
+            WidgetPreview(Kind.FIT, cards.copy(showHeart = false), null, 170f, 92f, 2)
         } } }
     }
 
@@ -91,15 +92,61 @@ class PicturesTest {
         AppTheme { Surface { HomeContent(Health.permissions, FitData(day.day, week = List(7) { 0L }), emptyList(), {}, {}, Sharing.ON) } }
     }
 
-    private fun colors(name: String) = captureRoboImage("build/pictures/$name.png") {
-        val olive = Style.fit.copy(scheme = Scheme.CUSTOM, customColor = 0xFF353004.toInt())
+    private val phone = FitData(day.day, 3001, 2250.0, null, 1479.0, 4.0, 81, listOf(5200, 8100, 10400, 3900, 7600, 11200, 3001), 432, 69, day.asOf)
+
+    private fun blocks(name: String) = captureRoboImage("build/pictures/$name.png") {
+        val olive = Style.fit.copy(scheme = Scheme.CUSTOM, customColor = 0xFF1B1A10.toInt(), miles = false, stats = listOf(Stat.DISTANCE, Stat.SLEEP, Stat.RESTING))
         AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            WidgetPreview(Kind.FIT, presets(Kind.FIT)[4].apply(Style.fit), day, 374f, 96f, 1)
-            WidgetPreview(Kind.FIT, presets(Kind.FIT)[4].apply(Style.fit), day, 374f, 195f, 1)
-            WidgetPreview(Kind.FIT, Style.fit.copy(accent = FROM_WALLPAPER, pillColor = FROM_WALLPAPER, pillOpacity = 100), day, 374f, 96f, 1)
+            WidgetPreview(Kind.FIT, olive, phone, 374f, 203f, 1)
+            WidgetPreview(Kind.FIT, olive.copy(stats = listOf(Stat.TOTAL, Stat.SLEEP)), phone, 374f, 203f, 1)
+            WidgetPreview(Kind.FIT, olive.copy(scheme = Scheme.WALLPAPER, accent = FROM_WALLPAPER), phone, 374f, 203f, 1)
+            WidgetPreview(Kind.FIT, olive.copy(customColor = 0xFF353004.toInt(), accent = 0xFFCFC88A.toInt()), phone.copy(steps = 12345, bpm = null), 374f, 203f, 1)
+            WidgetPreview(Kind.FIT, Style.fit, phone, 374f, 96f)
+            WidgetPreview(Kind.FIT, Style.fit.copy(cardOpacity = 0, stats = Stat.entries), phone, 374f, 300f)
+            WidgetPreview(Kind.FIT, Style.fit, phone, 180f, 96f, 2)
+        } } }
+    }
+
+    @Test
+    fun blocksByDay() = blocks("fit-blocks-day")
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun blocksByNight() = blocks("fit-blocks-night")
+
+    @Test
+    fun gapsAreNamed() = captureRoboImage("build/pictures/fit-gaps.png") {
+        AppTheme { Surface { HomeContent(Health.permissions, phone.copy(bpm = null, resting = null), emptyList(), {}, {}, gaps = listOf("heart rate" to false, "resting heart rate" to true)) } }
+    }
+
+    /** Words on a block must be readable on both its filled and its empty part, whatever color is picked. */
+    @Test
+    fun everyBlockColorCanBeRead() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        fun ratio(a: Int, b: Int): Float {
+            val (x, y) = listOf(android.graphics.Color.luminance(a), android.graphics.Color.luminance(b)).sorted()
+            return (y + 0.05f) / (x + 0.05f)
+        }
+        val picks = listOf(-1, 0xFF000000.toInt(), 0xFFFFFF00.toInt(), 0xFF0000FF.toInt(), 0xFFFF0000.toInt(), 0xFFCFC88A.toInt(), 0xFF808080.toInt()) + Block.entries.map { it.color }
+        for (card in listOf(Scheme.ICE, Scheme.NIGHT)) for (c in picks) {
+            val p = blockPalette(ctx, Style.fit.copy(scheme = card, accent = c), Block.STEPS, false)
+            val name = "$card ${Integer.toHexString(c)}"
+            org.junit.Assert.assertTrue("$name on fill ${ratio(p.text, p.fill)}", ratio(p.text, p.fill) >= 4.5f)
+            org.junit.Assert.assertTrue("$name on track ${ratio(p.text, p.track)}", ratio(p.text, p.track) >= 4.5f)
+            org.junit.Assert.assertTrue("$name icon ${ratio(p.icon, p.chip)}", ratio(p.icon, p.chip) >= 3f)
+            org.junit.Assert.assertTrue("$name fill on track ${ratio(p.fill, p.track)}", ratio(p.fill, p.track) >= 1.25f)
+        }
+    }
+
+    private fun colors(name: String) = captureRoboImage("build/pictures/$name.png") {
+        val olive = cards.copy(scheme = Scheme.CUSTOM, customColor = 0xFF353004.toInt())
+        AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            WidgetPreview(Kind.FIT, presets(Kind.FIT)[4].apply(cards), day, 374f, 96f, 1)
+            WidgetPreview(Kind.FIT, presets(Kind.FIT)[4].apply(cards), day, 374f, 195f, 1)
+            WidgetPreview(Kind.FIT, cards.copy(accent = FROM_WALLPAPER, pillColor = FROM_WALLPAPER, pillOpacity = 100), day, 374f, 96f, 1)
             WidgetPreview(Kind.FIT, olive.copy(pillColor = 0xFF5B5524.toInt(), pillOpacity = 100, accent = 0xFFF5CF23.toInt()), day, 374f, 195f, 1)
             WidgetPreview(Kind.FIT, olive.copy(pillColor = 0xFFCFC88A.toInt(), pillOpacity = 100), day, 374f, 195f, 1)
-            WidgetPreview(Kind.FIT, Style.fit.copy(cardOpacity = 0, pillColor = 0xFF000000.toInt(), pillOpacity = 100, accent = 0xFFF5EEDC.toInt()), day, 374f, 96f, 1)
+            WidgetPreview(Kind.FIT, cards.copy(cardOpacity = 0, pillColor = 0xFF000000.toInt(), pillOpacity = 100, accent = 0xFFF5EEDC.toInt()), day, 374f, 96f, 1)
         } } }
     }
 
