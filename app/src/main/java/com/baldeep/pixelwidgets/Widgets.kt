@@ -129,7 +129,6 @@ object FitViews {
         val tall = h >= FitRenderer.TALL
         val blocks = tall && s.fitLayout == FitLayout.BLOCKS
         val root = RemoteViews(ctx.packageName, if (blocks) R.layout.fit_root_blocks else if (tall) R.layout.fit_root_tall else R.layout.fit_root)
-        if (blocks) root.setOnClickPendingIntent(R.id.tap_refresh, Tap.intent(ctx, if (problem == null) Tap.REFRESH else Tap.SETTINGS))
         root.setImageViewBitmap(R.id.img, FitRenderer(ctx, s, data, problem).draw(w, h))
         root.setContentDescription(R.id.img, problem ?: FitRenderer.describe(s, data))
         root.setOnClickPendingIntent(R.id.tap_steps, Tap.intent(ctx, if (problem == null) s.tapSteps else Tap.SETTINGS))

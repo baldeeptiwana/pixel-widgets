@@ -187,7 +187,7 @@ private fun HealthCard(granted: Set<String>?, data: FitData?, onConnect: () -> U
                     Text(
                         if (data == null || data.isEmpty) "This app is allowed to read your numbers."
                         else if (steps == null) "No steps yet today."
-                        else "%,d steps read today. Numbers refresh every 15 minutes or so, or when you tap the widget.".format(steps),
+                        else "%,d steps read today. Numbers refresh every 15 minutes or so, or when you tap the steps on the widget.".format(steps),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

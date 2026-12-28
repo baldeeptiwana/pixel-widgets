@@ -120,6 +120,14 @@ class PicturesTest {
     }
 
     @Test
+    fun theArrowLeadsToTheFirstScreen() {
+        val edit = org.robolectric.Robolectric.buildActivity(EditActivity::class.java).get()
+        edit.toFirstScreen()
+        assertEquals(MainActivity::class.java.name, org.robolectric.Shadows.shadowOf(edit).nextStartedActivity.component?.className)
+        assertEquals(true, edit.isFinishing)
+    }
+
+    @Test
     fun allSettingsComeBack() {
         val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val fit = Style.fit.copy(goal = 7500, scale = 84, cardOpacity = 40, corner = 12, stats = listOf(Stat.SLEEP), blockColors = mapOf(Block.STEPS to 0xFF123456.toInt()), miles = false)

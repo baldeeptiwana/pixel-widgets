@@ -94,20 +94,14 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         val pad = if (tall) 12f else 8f
         val gap = if (tall) 8f else 6f
         card(RectF(0f, 0f, w, h))
-        var top = pad
-        if (tall) {
-            val size = 13f * k
-            val head = data?.asOf?.takeIf { s.showTime }?.let { "Updated " + DateFormat.getTimeFormat(ctx).format(Date(it)) } ?: "Today"
-            text(head, (w - width(head, bold, size)) / 2, pad + 13f, size, pal.ink, bold, w - 80f)
-            icon(R.drawable.ic_refresh, w - pad - 24f, pad - 1f, 18f, pal.ink)
-            top += 26f
-        }
         val wanted = listOf(Block.STEPS) + (if (s.showHeart) listOf(Block.HEART) else emptyList()) + s.stats.map { Block.valueOf(it.name) }
-        val room = h - top - pad
+        val room = h - 2 * pad
         val perRow = max(1, ((w - 2 * pad + gap) / (92f + gap)).toInt()).coerceAtMost(3)
-        // Two to a row look best. Three, if the rows would get too low.
-        val most = max(1, ((room + gap) / ((if (tall) 52f else 34f) + gap)).toInt())
-        val rows = min(most, (wanted.size + min(2, perRow) - 1) / min(2, perRow))
+        fun rowsOf(low: Float) = max(1, ((room + gap) / (low + gap)).toInt())
+        fun rowsWith(n: Int) = (wanted.size + n - 1) / n
+        // Two to a row look best. Three, if the rows would get too low. Lower rows only where a number would be left out.
+        val best = min(rowsOf(if (tall) 60f else 34f), rowsWith(min(2, perRow)))
+        val rows = max(best, min(rowsOf(if (tall) 46f else 34f), rowsWith(perRow)))
         val shown = wanted.take(rows * perRow)
         val rowH = (room - gap * (rows - 1)) / rows
         var at = 0
@@ -115,7 +109,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
             // The first rows get fewer blocks, so that the steps have the most room
             val n = (shown.size - at) / (rows - r)
             val each = (w - 2 * pad - gap * (n - 1)) / n
-            val y = top + r * (rowH + gap)
+            val y = pad + r * (rowH + gap)
             repeat(n) { i ->
                 val x = pad + i * (each + gap)
                 block(RectF(x, y, x + each, y + rowH), shown[at++])

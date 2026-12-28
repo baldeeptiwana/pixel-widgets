@@ -6,8 +6,6 @@
     <ImageView android:id="@+id/img" android:layout_width="match_parent" android:layout_height="match_parent"
         android:scaleType="fitXY" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
-        <!-- As high as the line with the time and the refresh sign -->
-        <FrameLayout android:id="@+id/tap_refresh" android:layout_width="match_parent" android:layout_height="36dp" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
             <FrameLayout android:id="@+id/tap_steps" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
             <FrameLayout android:id="@+id/tap_rest" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />

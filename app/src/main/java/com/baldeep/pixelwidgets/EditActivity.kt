@@ -99,20 +99,24 @@ class EditActivity : ComponentActivity() {
                     // A draft, kept when the phone is turned. The Home screen gets it only with Done or Save.
                     var style by rememberSaveable(stateSaver = draft(kind)) { mutableStateOf(Styles.load(this@EditActivity, kind, id)) }
                     var leaving by rememberSaveable { mutableStateOf(false) }
+                    // The arrow leads to the app's first screen, the phone's own back to where the person came from
+                    var byArrow by rememberSaveable { mutableStateOf(false) }
                     fun save() {
                         val old = Styles.load(this@EditActivity, kind, id)
                         if (old != style) Setups.keep(this@EditActivity, kind, old)
                         Styles.save(this@EditActivity, kind, id, style)
                         if (id != 0) Widgets.update(this@EditActivity, kind, id)
                     }
-                    fun leave() {
-                        if (style == Styles.load(this@EditActivity, kind, id)) finish() else leaving = true
+                    fun go() = if (byArrow) toFirstScreen() else finish()
+                    fun leave(arrow: Boolean) {
+                        byArrow = arrow
+                        if (style == Styles.load(this@EditActivity, kind, id)) go() else leaving = true
                     }
-                    BackHandler { leave() }
-                    if (leaving) LeaveDialog({ leaving = false }, { finish() }) { save(); finish() }
+                    BackHandler { leave(false) }
+                    if (leaving) LeaveDialog({ leaving = false }, { go() }) { save(); go() }
                     val real = Health.saved(this@EditActivity)?.takeIf { !it.isEmpty }
                     Editor(
-                        kind, style, real ?: FitData.sample, w, h, placed = id != 0, sample = real == null, onBack = { leave() },
+                        kind, style, real ?: FitData.sample, w, h, placed = id != 0, sample = real == null, onBack = { leave(true) },
                         onChange = { style = it },
                         onDone = {
                             save()
@@ -124,6 +128,15 @@ class EditActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/** Settings can be opened from a widget, with no first screen under them, so to close them is not enough. */
+fun Activity.toFirstScreen() {
+    startActivity(
+        Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    )
+    finish()
 }
 
 private fun draft(kind: Kind) = Saver<Style, String>({ it.toJson() }, { Style.fromJson(it, Style.default(kind)) })
@@ -316,7 +329,7 @@ private fun Numbers(s: Style, set: (Style) -> Unit) {
         }
         Toggle("Heart rate", "The last reading that your Fitbit synced", s.showHeart) { set(s.copy(showHeart = it)) }
         if (s.fitLayout == FitLayout.CARDS) Toggle("Last 7 days", "Bars, when the widget is two rows high", s.showWeek) { set(s.copy(showWeek = it)) }
-        Toggle("Time of the last reading", "Tells how old your Fitbit's last sync is", s.showTime) { set(s.copy(showTime = it)) }
+        if (s.fitLayout == FitLayout.CARDS) Toggle("Time of the last reading", "Tells how old your Fitbit's last sync is", s.showTime) { set(s.copy(showTime = it)) }
     }
     Group("Distance in") { Chips(listOf(true, false), { if (it) "Miles" else "Kilometers" }, { s.miles == it }) { set(s.copy(miles = it)) } }
     val taps = listOf(Tap.REFRESH, Tap.HEALTH, Tap.SETTINGS)
