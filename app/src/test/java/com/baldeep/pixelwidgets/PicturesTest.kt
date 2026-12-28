@@ -30,6 +30,14 @@ class PicturesTest {
     }
 
     @Test
+    fun oldStartingNumbersAreReplacedButAChoiceStays() {
+        assertEquals(Style.fit.stats, Style.fromJson("""{"stats":"DISTANCE,ACTIVE,TOTAL"}""", Style.fit).stats)
+        assertEquals(listOf(Stat.ACTIVE, Stat.FLOORS), Style.fromJson("""{"stats":"ACTIVE,FLOORS"}""", Style.fit).stats)
+        val chosen = Style.fit.copy(stats = listOf(Stat.DISTANCE, Stat.ACTIVE, Stat.TOTAL))
+        assertEquals(chosen, Style.fromJson(chosen.toJson(), Style.fit))
+    }
+
+    @Test
     fun aLookLeavesTheRestAlone() {
         val from = Style.fit.copy(font = WidgetFont.BEBAS, scheme = Scheme.ROSE, goal = 1234)
         val to = Style.clock.withLook(from)
@@ -173,7 +181,7 @@ class PicturesTest {
 
     @Test
     fun editorNumbers() = captureRoboImage("build/pictures/editor-numbers.png") {
-        AppTheme { Surface { Editor(Kind.FIT, Style.fit, day, 360f, 92f, true, 1, {}, {}) } }
+        AppTheme { Surface { Editor(Kind.FIT, Style.fit, day, 360f, 92f, true, 1, {}, {}, sample = true) } }
     }
 
     @Test

@@ -12,6 +12,7 @@ import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -40,7 +41,7 @@ data class FitData(
     val week: List<Long> = emptyList(),
     val sleepMinutes: Long? = null,
     val resting: Long? = null,
-    /** When the newest heart reading was taken, which tells how old the Fitbit's last sync is. Else when the numbers were read. */
+    /** When the newest reading was taken, which tells how old the Fitbit's last sync is. Null if there is none. */
     val asOf: Long? = null,
 ) {
     fun toJson(): String = JSONObject().apply {
@@ -78,6 +79,9 @@ data class FitData(
 object Health {
     const val GOOGLE_HEALTH = "com.fitbit.FitbitMobile"
 
+    /** Only what Google Health wrote. Without this, Health Connect adds steps that the phone itself counted. */
+    private val fitbit = setOf(DataOrigin(GOOGLE_HEALTH))
+
     val permissions: Set<String> = setOf(
         HealthPermission.getReadPermission(StepsRecord::class),
         HealthPermission.getReadPermission(DistanceRecord::class),
@@ -98,18 +102,19 @@ object Health {
 
     fun connected(ctx: Context) = prefs(ctx).getBoolean("connected", false)
 
-    suspend fun granted(ctx: Context): Set<String> = try {
+    /** What the person has allowed. Null if Health Connect did not answer, which says nothing about access. */
+    suspend fun granted(ctx: Context): Set<String>? = try {
         if (HealthConnectClient.getSdkStatus(ctx) != HealthConnectClient.SDK_AVAILABLE) emptySet()
         else HealthConnectClient.getOrCreate(ctx).permissionController.getGrantedPermissions()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        emptySet()
+        null
     }
 
     /** Reads today's numbers and saves them. False if nothing could be read: the last numbers stay. */
     suspend fun refresh(ctx: Context): Boolean {
-        val ok = granted(ctx)
+        val ok = granted(ctx) ?: return false
         val stepsOk = HealthPermission.getReadPermission(StepsRecord::class) in ok
         prefs(ctx).edit().putBoolean("connected", stepsOk).apply()
         if (!stepsOk) return false
@@ -144,13 +149,14 @@ object Health {
         if (HealthPermission.getReadPermission(FloorsClimbedRecord::class) in ok) metrics += FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL
         if (HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in ok) metrics += ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL
         if (HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in ok) metrics += TotalCaloriesBurnedRecord.ENERGY_TOTAL
-        val sum = client.aggregate(AggregateRequest(metrics, TimeRangeFilter.between(start, now)))
+        val sum = client.aggregate(AggregateRequest(metrics, TimeRangeFilter.between(start, now), fitbit))
 
         val days = client.aggregateGroupByPeriod(
             AggregateGroupByPeriodRequest(
                 setOf(StepsRecord.COUNT_TOTAL),
                 TimeRangeFilter.between(start.minusDays(6), now),
                 Period.ofDays(1),
+                fitbit,
             )
         ).associate { it.startTime.toLocalDate() to (it.result[StepsRecord.COUNT_TOTAL] ?: 0L) }
 
@@ -159,6 +165,7 @@ object Health {
                 ReadRecordsRequest(
                     HeartRateRecord::class,
                     TimeRangeFilter.between(Instant.now().minus(12, ChronoUnit.HOURS), Instant.now()),
+                    dataOriginFilter = fitbit,
                     ascendingOrder = false,
                     pageSize = 1,
                 )
@@ -170,6 +177,7 @@ object Health {
                 ReadRecordsRequest(
                     RestingHeartRateRecord::class,
                     TimeRangeFilter.between(start.minusDays(1), now),
+                    dataOriginFilter = fitbit,
                     ascendingOrder = false,
                     pageSize = 1,
                 )
@@ -178,15 +186,26 @@ object Health {
 
         // Last night: the longest sleep that ended today
         val sleep = if (HealthPermission.getReadPermission(SleepSessionRecord::class) in ok) {
-            client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, TimeRangeFilter.between(start.minusHours(12), now)))
+            client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, TimeRangeFilter.between(start.minusHours(12), now), fitbit))
                 .records
                 .filter { it.endTime.atZone(ZoneId.systemDefault()).toLocalDate() == today }
                 .maxOfOrNull(::minutesAsleep)
         } else null
 
+        // With no heart reading, the end of the newest steps
+        val newest = beat?.time ?: client.readRecords(
+            ReadRecordsRequest(
+                StepsRecord::class,
+                TimeRangeFilter.between(start, now),
+                dataOriginFilter = fitbit,
+                ascendingOrder = false,
+                pageSize = 1,
+            )
+        ).records.firstOrNull()?.endTime
+
         return FitData(
             day = today,
-            steps = sum[StepsRecord.COUNT_TOTAL] ?: 0L,
+            steps = sum[StepsRecord.COUNT_TOTAL],
             meters = sum[DistanceRecord.DISTANCE_TOTAL]?.inMeters,
             activeKcal = sum[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories,
             totalKcal = sum[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories,
@@ -194,7 +213,7 @@ object Health {
             bpm = beat?.beatsPerMinute,
             sleepMinutes = sleep,
             resting = resting,
-            asOf = (beat?.time ?: Instant.now()).toEpochMilli(),
+            asOf = newest?.let { minOf(it, Instant.now()).toEpochMilli() },
             week = (6L downTo 0L).map { days[today.minusDays(it)] ?: 0L },
         )
     }

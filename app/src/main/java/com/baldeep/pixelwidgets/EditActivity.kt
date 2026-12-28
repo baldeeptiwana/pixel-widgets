@@ -91,8 +91,9 @@ class EditActivity : ComponentActivity() {
             AppTheme {
                 Surface(Modifier.fillMaxSize()) {
                     var style by remember { mutableStateOf(Styles.load(this@EditActivity, kind, id)) }
+                    val real = Health.saved(this@EditActivity)
                     Editor(
-                        kind, style, Health.saved(this@EditActivity) ?: FitData.sample, w, h, placed = id != 0,
+                        kind, style, real ?: FitData.sample, w, h, placed = id != 0, sample = real == null,
                         onChange = {
                             style = it
                             Styles.save(this@EditActivity, kind, id, it)
@@ -146,11 +147,18 @@ fun WidgetPreview(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, 
     }
 }
 
+/** Under a preview whose numbers are made up. */
+@Composable
+fun SampleNote() = Text(
+    "Sample numbers. Yours appear once Google Health shares today's.",
+    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Editor(
     kind: Kind, s: Style, data: FitData?, w: Float, h: Float, placed: Boolean,
-    startTab: Int = 0, onChange: (Style) -> Unit, onDone: () -> Unit,
+    startTab: Int = 0, onChange: (Style) -> Unit, onDone: () -> Unit, sample: Boolean = false,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var ground by rememberSaveable { mutableIntStateOf(0) }
@@ -171,6 +179,7 @@ fun Editor(
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             key(fetched) { WidgetPreview(kind, s, data, w, if (tall) 190f else h, ground) }
+            if (kind == Kind.FIT && sample) SampleNote()
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Bright", "Dark", "Pale").forEachIndexed { i, n -> FilterChip(ground == i, { ground = i }, { Text(n) }) }
                 if (!placed) FilterChip(tall, { tall = !tall }, { Text("Two rows high") })
@@ -259,7 +268,7 @@ private fun Numbers(s: Style, set: (Style) -> Unit) {
     Group("Show") {
         Text("One row high, the widget fits heart rate and the first three that are on. Make it two rows high for more.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Stat.entries.forEach { st ->
-            Toggle(st.label, null, st in s.stats) { on -> set(s.copy(stats = Stat.entries.filter { if (it == st) on else it in s.stats })) }
+            Toggle(st.label, if (st == Stat.ACTIVE) "Google Health doesn't share this, so it shows a dash" else null, st in s.stats) { on -> set(s.copy(stats = Stat.entries.filter { if (it == st) on else it in s.stats })) }
         }
         Toggle("Heart rate", "The last reading that your Fitbit synced", s.showHeart) { set(s.copy(showHeart = it)) }
         Toggle("Last 7 days", "Bars, when the widget is two rows high", s.showWeek) { set(s.copy(showWeek = it)) }

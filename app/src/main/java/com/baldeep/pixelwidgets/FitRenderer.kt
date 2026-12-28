@@ -269,7 +269,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
 
         fun describe(s: Style, d: FitData?): String {
             if (d == null) return "Steps today: no data yet"
-            val parts = mutableListOf("${d.steps ?: 0} of ${s.goal} steps today")
+            val parts = mutableListOf(if (d.steps == null) "No steps yet today" else "${d.steps} of ${s.goal} steps today")
             if (s.showHeart && d.bpm != null) parts += "heart rate ${d.bpm}"
             return parts.joinToString(", ")
         }

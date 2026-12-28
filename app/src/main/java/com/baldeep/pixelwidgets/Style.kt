@@ -71,7 +71,7 @@ data class Style(
     // Fitbit
     val goal: Int = 10000,
     val miles: Boolean = true,
-    val stats: List<Stat> = listOf(Stat.DISTANCE, Stat.ACTIVE, Stat.TOTAL),
+    val stats: List<Stat> = listOf(Stat.DISTANCE, Stat.TOTAL, Stat.SLEEP),
     val showHeart: Boolean = true,
     val showWeek: Boolean = true,
     val showTime: Boolean = true,
@@ -91,6 +91,7 @@ data class Style(
     )
 
     fun toJson(): String = JSONObject().apply {
+        put("version", 2)
         put("scheme", scheme.name); put("customColor", customColor)
         put("cardOpacity", cardOpacity); put("pillOpacity", pillOpacity)
         put("ink", ink); put("corner", corner); put("font", font.name); put("weight", weight)
@@ -156,7 +157,8 @@ data class Style(
                 showDate = o.optBoolean("showDate", d.showDate),
                 goal = o.optInt("goal", d.goal).coerceAtLeast(1),
                 miles = o.optBoolean("miles", d.miles),
-                stats = if (o.has("stats")) o.getString("stats").split(",")
+                // Before version 2, active calories were on from the start, but Google Health does not share them
+                stats = if (o.has("stats") && !(o.optInt("version", 1) < 2 && o.getString("stats") == "DISTANCE,ACTIVE,TOTAL")) o.getString("stats").split(",")
                     .mapNotNull { n -> Stat.entries.firstOrNull { it.name == n } } else d.stats,
                 showHeart = o.optBoolean("showHeart", d.showHeart),
                 showWeek = o.optBoolean("showWeek", d.showWeek),

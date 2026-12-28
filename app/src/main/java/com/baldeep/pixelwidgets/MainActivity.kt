@@ -78,14 +78,14 @@ private fun Home() {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         visit++
         scope.launch {
-            granted = Health.granted(ctx)
+            granted = Health.granted(ctx) ?: granted
             Widgets.refresh(ctx)
             visit++
         }
     }
     val ask = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         scope.launch {
-            granted = Health.granted(ctx)
+            granted = Health.granted(ctx) ?: granted
             Widgets.refresh(ctx)
             visit++
         }
@@ -191,6 +191,7 @@ private fun KindCard(title: String, kind: Kind, data: FitData?) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             WidgetPreview(kind, Styles.load(ctx, kind, 0), data ?: FitData.sample, 330f, if (kind == Kind.CLOCK) 96f else 92f)
+            if (kind == Kind.FIT && data == null) SampleNote()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { addToHome(ctx, kind) }) { Text("Add to Home screen") }
                 FilledTonalButton(onClick = { openEditor(ctx, kind, 0) }) { Text("Customize") }
