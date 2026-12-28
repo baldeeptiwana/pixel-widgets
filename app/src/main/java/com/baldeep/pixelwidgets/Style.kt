@@ -283,10 +283,54 @@ object Looks {
     /** Gives every placed widget, and each new one, the look of [style]. */
     fun useEverywhere(ctx: Context, style: Style) {
         Kind.entries.forEach { kind ->
-            (Widgets.ids(ctx, kind).toList() + 0).forEach { id -> Styles.save(ctx, kind, id, Styles.load(ctx, kind, id).withLook(style)) }
+            (Widgets.ids(ctx, kind).toList() + 0).forEach { id ->
+                val old = Styles.load(ctx, kind, id)
+                val new = old.withLook(style)
+                if (new != old) Setups.keep(ctx, kind, old)
+                Styles.save(ctx, kind, id, new)
+            }
         }
         Widgets.updateAll(ctx)
     }
+}
+
+/** One widget's settings, all of them, as they were at [time]. [name] is null for a copy that the app made by itself. */
+data class Setup(val id: String, val name: String?, val time: Long, val style: Style)
+
+/** Settings that a person saved to go back to, and the last few that Done replaced. Each kind of widget has its own. */
+object Setups {
+    private const val KEEP = 5
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("setups", Context.MODE_PRIVATE)
+
+    /** The person's own first, then the app's. In each, the newest first. */
+    fun all(ctx: Context, kind: Kind): List<Setup> = prefs(ctx).all.mapNotNull { (id, v) ->
+        if (!id.startsWith(kind.name + ":")) return@mapNotNull null
+        try {
+            val o = JSONObject(v as String)
+            Setup(id, if (o.has("name")) o.getString("name") else null, o.getLong("time"), Style.fromJson(o.getString("style"), Style.default(kind)))
+        } catch (e: org.json.JSONException) {
+            null
+        }
+    }.sortedWith(compareBy<Setup> { it.name == null }.thenByDescending { it.time })
+
+    private fun put(ctx: Context, id: String, name: String?, time: Long, style: Style) = prefs(ctx).edit().putString(
+        id, JSONObject().apply { name?.let { put("name", it) }; put("time", time); put("style", style.toJson()) }.toString(),
+    ).apply()
+
+    /** Saves [style] as [name], in place of an earlier one of that name. */
+    fun save(ctx: Context, kind: Kind, name: String, style: Style) = put(ctx, "${kind.name}:own:$name", name, System.currentTimeMillis(), style)
+
+    /** Keeps the settings that are about to be replaced. */
+    fun keep(ctx: Context, kind: Kind, old: Style) {
+        val auto = all(ctx, kind).filter { it.name == null }
+        if (auto.any { it.style == old }) return
+        auto.drop(KEEP - 1).forEach { delete(ctx, it.id) }
+        // Two in the same moment must not take each other's place
+        val now = maxOf(System.currentTimeMillis(), (auto.firstOrNull()?.time ?: 0) + 1)
+        put(ctx, "${kind.name}:auto:$now", null, now, old)
+    }
+
+    fun delete(ctx: Context, id: String) = prefs(ctx).edit().remove(id).apply()
 }
 
 /** The colors that a style comes to, right now, on this phone. */

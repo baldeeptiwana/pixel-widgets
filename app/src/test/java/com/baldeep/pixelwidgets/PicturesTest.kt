@@ -119,6 +119,25 @@ class PicturesTest {
         AppTheme { Surface { HomeContent(Health.permissions, phone.copy(bpm = null, resting = null), emptyList(), {}, {}, gaps = listOf("heart rate" to false, "resting heart rate" to true)) } }
     }
 
+    @Test
+    fun allSettingsComeBack() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val fit = Style.fit.copy(goal = 7500, scale = 84, cardOpacity = 40, corner = 12, stats = listOf(Stat.SLEEP), blockColors = mapOf(Block.STEPS to 0xFF123456.toInt()), miles = false)
+        val clock = Style.clock.copy(layout = ClockLayout.STACK, name2 = "Home", hours = 24, tempSize = 40, weather = false, scale = 70)
+        Setups.save(ctx, Kind.FIT, "Mine", fit)
+        Setups.save(ctx, Kind.CLOCK, "Mine", clock)
+        assertEquals(listOf(fit), Setups.all(ctx, Kind.FIT).map { it.style })
+        assertEquals(listOf(clock), Setups.all(ctx, Kind.CLOCK).map { it.style })
+        Setups.save(ctx, Kind.FIT, "Mine", Style.fit)
+        assertEquals(listOf(Style.fit), Setups.all(ctx, Kind.FIT).map { it.style })
+        repeat(8) { Setups.keep(ctx, Kind.FIT, Style.fit.copy(goal = 1000 + it)) }
+        assertEquals(listOf(null, 1007, 1006, 1005, 1004, 1003), Setups.all(ctx, Kind.FIT).map { s -> s.style.goal.takeIf { s.name == null } })
+        Styles.save(ctx, Kind.CLOCK, 0, clock)
+        Looks.useEverywhere(ctx, Style.fit.copy(corner = 3))
+        assertEquals(clock, Setups.all(ctx, Kind.CLOCK).first { it.name == null }.style)
+        captureRoboImage("build/pictures/editor-saved.png") { AppTheme { Surface { Editor(Kind.FIT, fit, phone, 374f, 203f, true, 2, {}, {}) } } }
+    }
+
     /** Words on a block must be readable on both its filled and its empty part, whatever color is picked. */
     @Test
     fun everyBlockColorCanBeRead() {

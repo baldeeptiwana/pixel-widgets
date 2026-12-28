@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.graphics.Color as AColor
 import android.os.Bundle
+import android.text.format.DateUtils
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -99,6 +100,8 @@ class EditActivity : ComponentActivity() {
                     var style by rememberSaveable(stateSaver = draft(kind)) { mutableStateOf(Styles.load(this@EditActivity, kind, id)) }
                     var leaving by rememberSaveable { mutableStateOf(false) }
                     fun save() {
+                        val old = Styles.load(this@EditActivity, kind, id)
+                        if (old != style) Setups.keep(this@EditActivity, kind, old)
                         Styles.save(this@EditActivity, kind, id, style)
                         if (id != 0) Widgets.update(this@EditActivity, kind, id)
                     }
@@ -211,7 +214,7 @@ fun Editor(
             }
         }
         PrimaryTabRow(selectedTabIndex = tab) {
-            (if (kind == Kind.CLOCK) listOf("Look", "Clocks", "Weather") else listOf("Look", "Numbers")).forEachIndexed { i, n ->
+            (if (kind == Kind.CLOCK) listOf("Look", "Clocks", "Weather", "Saved") else listOf("Look", "Numbers", "Saved")).forEachIndexed { i, n ->
                 Tab(tab == i, { tab = i }, text = { Text(n) })
             }
         }
@@ -221,6 +224,7 @@ fun Editor(
         ) {
             when {
                 tab == 0 -> Look(kind, s, onChange)
+                tab == (if (kind == Kind.CLOCK) 3 else 2) -> Saved(kind, s, onChange)
                 kind == Kind.CLOCK && tab == 1 -> Clocks(s, onChange)
                 kind == Kind.CLOCK -> WeatherTab(s, onChange)
                 else -> Numbers(s, onChange)
@@ -329,7 +333,7 @@ private fun SavedLooks(s: Style, set: (Style) -> Unit) {
     var deleting by remember { mutableStateOf<String?>(null) }
     val current = looks.firstOrNull { s.withLook(it.second) == s }?.first
     Group("My looks") {
-        if (looks.isEmpty()) Text("Save the colors, font and shape that you like, then use them on any widget.", style = MaterialTheme.typography.bodyMedium)
+        if (looks.isEmpty()) Text("Save the colors, font and shape that you like, then use them on any widget. To save everything, open the Saved tab.", style = MaterialTheme.typography.bodyMedium)
         else Chips(looks, { it.first }, { it.first == current }) { set(s.withLook(it.second)) }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (current == null) FilledTonalButton(onClick = { naming = true }) { Text("Save this look") }
@@ -363,6 +367,60 @@ private fun SavedLooks(s: Style, set: (Style) -> Unit) {
     if (everywhere) Sure(
         "Use this look on all widgets?", "It replaces the colors, font and shape of every widget. What each one shows stays.", "Use on all", { everywhere = false },
     ) { Looks.useEverywhere(ctx, s) }
+}
+
+/** All of this widget's settings, to save and to go back to. */
+@Composable
+private fun Saved(kind: Kind, s: Style, set: (Style) -> Unit) {
+    val ctx = LocalContext.current
+    var setups by remember { mutableStateOf(Setups.all(ctx, kind)) }
+    var naming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Setup?>(null) }
+    val what = if (kind == Kind.CLOCK) "colors, fonts, sizes, layout, cities and weather" else "colors, fonts, sizes, layout, numbers and goals"
+    Group("Save these settings") {
+        Text("Keeps everything about this widget: $what.", style = MaterialTheme.typography.bodyMedium)
+        Button(onClick = { naming = true }) { Text("Save settings") }
+    }
+    val (own, auto) = setups.partition { it.name != null }
+    @Composable
+    fun row(one: Setup) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val time = DateUtils.formatDateTime(ctx, one.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH)
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(one.name ?: "Until $time", style = MaterialTheme.typography.bodyLarge)
+            if (one.name != null) Text(time, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (one.name != null) TextButton(onClick = { deleting = one }) { Text("Delete") }
+        FilledTonalButton(enabled = one.style != s, onClick = { set(one.style) }) { Text(if (one.style == s) "In use" else "Restore") }
+    }
+    if (own.isNotEmpty()) Group("Your saved settings") { own.forEach { row(it) } }
+    if (auto.isNotEmpty()) Group("Before your last changes") {
+        Text("The app keeps the last five by itself, from all widgets of this kind.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        auto.forEach { row(it) }
+    }
+    if (setups.isNotEmpty()) Text("Restore shows the settings in the preview. Tap Done to put them on your Home screen.", style = MaterialTheme.typography.bodyMedium)
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        val taken = own.any { it.name == name.trim() }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            confirmButton = {
+                Button(enabled = name.isNotBlank(), onClick = {
+                    Setups.save(ctx, kind, name.trim(), s)
+                    setups = Setups.all(ctx, kind)
+                    naming = false
+                }) { Text(if (taken) "Replace" else "Save") }
+            },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+            title = { Text("Name these settings") },
+            text = { OutlinedTextField(name, { name = it.take(24) }, label = { Text("Name") }, singleLine = true) },
+        )
+    }
+    deleting?.let { one ->
+        Sure("Delete ${one.name}?", "Your widget keeps how it is now.", "Delete", { deleting = null }) {
+            Setups.delete(ctx, one.id)
+            setups = Setups.all(ctx, kind)
+        }
+    }
 }
 
 @Composable
