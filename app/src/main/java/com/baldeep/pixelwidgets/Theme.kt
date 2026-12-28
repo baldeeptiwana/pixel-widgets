@@ -28,6 +28,7 @@ fun AppTheme(content: @Composable () -> Unit) {
             headlineLarge = t.headlineLarge.copy(fontFamily = family, fontWeight = FontWeight.Bold),
             titleLarge = t.titleLarge.copy(fontFamily = family, fontWeight = FontWeight.Bold),
             titleMedium = t.titleMedium.copy(fontFamily = family, fontWeight = FontWeight.Bold),
+            titleSmall = t.titleSmall.copy(fontFamily = family, fontWeight = FontWeight.Bold),
             bodyLarge = t.bodyLarge.copy(fontFamily = family),
             bodyMedium = t.bodyMedium.copy(fontFamily = family),
             bodySmall = t.bodySmall.copy(fontFamily = family),

@@ -11,7 +11,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,8 +35,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.HealthConnectClient
@@ -129,24 +128,35 @@ fun HomeContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Pixel Widgets", style = MaterialTheme.typography.headlineLarge)
-        HealthCard(granted, data, failure, onConnect, onAsk)
+        // What needs the person comes first, and what works stands at the end
+        val connected = granted != null && granted.containsAll(Health.permissions) && failure == null
+        if (!connected) HealthCard(granted, data, failure, onConnect, onAsk)
         if (!granted.isNullOrEmpty() && data != null && !data.isEmpty && gaps.isNotEmpty()) GapsCard(gaps)
         if (!granted.isNullOrEmpty() && (data == null || data.isEmpty)) NoNumbersCard(sharing, data != null, others, failure, onConnect)
-        Text("Make a new widget", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         val real = data?.takeIf { !it.isEmpty }
-        Kind.entries.forEach { KindCard(it.title, it, real) }
         if (placed.isNotEmpty()) {
-            Text("On your Home screen", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+            Title("On your Home screen")
             placed.forEach { (kind, id) ->
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).clickable { openEditor(ctx, kind, id) },
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                Card(
+                    onClick = { openEditor(ctx, kind, id) },
+                    shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 ) {
-                    val (w, h) = remember(id) { Widgets.size(ctx, id) }
-                    WidgetPreview(kind, Styles.load(ctx, kind, id), data, w, h)
-                    Text("Tap to change it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(kind.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            FilledTonalButton(onClick = { openEditor(ctx, kind, id) }) { Text("Edit") }
+                        }
+                        val (w, h) = remember(id) { Widgets.size(ctx, id) }
+                        WidgetPreview(kind, Styles.load(ctx, kind, id), data, w, h)
+                    }
                 }
             }
+        }
+        Title("Add a widget")
+        Kind.entries.forEach { KindCard(it.title, it, real) }
+        if (connected) {
+            Title("Fitbit numbers")
+            HealthCard(granted, data, failure, onConnect, onAsk)
         }
         Text(
             "Your health numbers stay on this phone. The app goes online only for the clock's weather and city search, from Open-Meteo.com, and sends only the city. It reads steps, distance, floors, " +
@@ -156,6 +166,9 @@ fun HomeContent(
         )
     }
 }
+
+@Composable
+private fun Title(text: String) = Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
 
 @Composable
 private fun HealthCard(granted: Set<String>?, data: FitData?, failure: String?, onConnect: () -> Unit, onAsk: () -> Unit) {

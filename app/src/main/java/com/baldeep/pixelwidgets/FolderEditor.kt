@@ -65,7 +65,7 @@ fun AppsTab(s: Style, set: (Style) -> Unit) {
     val latest by rememberUpdatedState(s)
     Button(onClick = { adding = true }) { Text(if (s.apps.isEmpty()) "Choose apps" else "Add or remove apps") }
     if (s.apps.isEmpty()) Text("The preview shows some of your apps until you choose your own.", style = MaterialTheme.typography.bodyMedium)
-    else Group("In the folder (${s.apps.size})") {
+    else Panel { Group("In the folder (${s.apps.size})") {
         Text("Drag the handle to change the order.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         var dragged by remember { mutableStateOf<String?>(null) }
         var by by remember { mutableFloatStateOf(0f) }
@@ -111,7 +111,7 @@ fun AppsTab(s: Style, set: (Style) -> Unit) {
                 }
             }
         }
-    }
+    } }
     if (adding) AppsDialog(s, { adding = false }) { set(s.copy(apps = it)); adding = false }
 }
 

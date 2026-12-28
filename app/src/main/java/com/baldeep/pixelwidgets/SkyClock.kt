@@ -43,7 +43,7 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
     fun time(): Bitmap {
         val out = pen.bitmap(w, h)
         val c = pen.canvas(out)
-        panels.forEachIndexed { i, p -> panel(p, i, c) }
+        panels.groupBy { it.r.height() }.values.forEach { alike -> Plan(alike).let { m -> alike.forEach { panel(it, m, c) } } }
         return out
     }
 
@@ -67,148 +67,178 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
 
     // --- One panel
 
-    private fun panel(p: Panel, index: Int, c: Canvas) {
+    /**
+     * The sizes for panels of one height. They come from the widget's size and from what may stand in it, never from how
+     * much weather text there is, so that a detail turned on or off moves nothing else, and both cities look alike.
+     */
+    private inner class Plan(private val all: List<Panel>) {
+        private val high = all[0].r.height()
+        val pad = if (min(high, all.minOf { it.r.width() }) < 110) 12f else 18f
+        val padV = if (high < 80) 6f else if (high < 110) 8f else 16f
+        private val ih = high - 2 * padV
+        private val iw = all.minOf { room(it) }
+        val low = ih < 112
+        /** Too low for a third line: AM or PM joins the name. */
+        val flat = ih < 58
+        private val temps = all.mapNotNull(::temp)
+        val top = temps.isNotEmpty() && (s.tempPlace == Place.TOP || low)
+        val foot = temps.isNotEmpty() && !top
+        val nameSize = (ih * 0.18f).coerceIn(12f, 17f)
+        private val nameOf = { p: Panel -> if (s.showNames) p.city.name else "" }
+        fun iconW(p: Panel) = if (low && picture(p)) nameSize * 1.45f + 5f else 0f
+        val topSize = if (!top) 0f else all.filter { temp(it) != null }.minOf { q ->
+            val name = nameOf(q)
+            val nameW = if (name.isEmpty()) 0f else width(name, plain, nameSize)
+            min(min(s.tempSize.toFloat(), if (low) nameSize * 1.3f else 56f), max(10f, (room(q) - min(nameW, room(q) * 0.6f) - iconW(q) - 8f) / width(temp(q)!!, bold, 1f)))
+        }
+        val rowH = max(if (s.showNames) tall(plain, nameSize) else 0f, topSize * 0.95f)
+
+        // At the foot: the temperature, the bar of the day and the lines of details
+        val lane = s.dayBar && !flat && all.any { it.sky.rise != null }
+        val laneH = if (!lane) 0f else if (low) LANE_LOW else LANE
+        /** One size for every line of details, from the panel's width: two details of the usual length fit side by side. */
+        val lineSize = min(nameSize * 0.76f, max(10f, iw / width("Humidity 93%${DOT}Rain 20%", plain, 1f)))
+        val lineH = tall(plain, lineSize)
+        val tempSize = if (!foot) 0f else min(min(s.tempSize.toFloat(), ih * 0.22f), iw * 0.5f / temps.maxOf { width(it, bold, 1f) })
+        private val tempH = if (foot) tempSize * 0.95f + 4f else 0f
+        val digitRows = all.maxOf { if (it.stacked) 2 else 1 }
+        /** Free height for the time and the lines of details, and how many lines are kept free whether there are details or not. */
+        private val left = ih - rowH - (if (flat || is24 && !s.showDate && !s.difference) 0f else tall(plain, nameSize * 0.95f)) - laneH - tempH - 2f
+        private val spare = if (low) 0 else (2 downTo 0).first { it == 0 || left - it * lineH >= 40f * digitRows }
+        /** Where there is no room for lines of their own, the details join the date. */
+        private val inline = low || spare == 0
+
+        // The weather's words and details: for each, a city's own text, measured by the longer of the cities'
+        private val texts: List<(Panel) -> String?> = if (flat) emptyList() else
+            (if (s.words) listOf<(Panel) -> String?>({ it.sky.words }) else emptyList()) + s.details.map { d -> { q: Panel -> detail(q, d) } }
+        private val more = texts.mapNotNull { of -> all.mapNotNull(of).maxByOrNull { width(it, plain, 10f) }?.let { of to it } }
+        private fun wide(parts: List<String>, size: Float) = width(parts.joinToString(DOT), plain, size)
+
+        // The line under the time
+        private val date = if (flat) emptyList() else listOfNotNull("PM".takeIf { !is24 }, "Wed 28".takeIf { s.showDate }, ahead().takeIf { s.difference && panels.size > 1 })
+        private val joined = if (!inline) 0 else more.indices.lastOrNull { n -> wide(date + more.take(n + 1).map { it.second }, max(10f, nameSize * 0.76f)) <= iw }?.plus(1) ?: min(1, more.size)
+        val dateSize = (date + more.take(joined).map { it.second }).let { if (it.isEmpty()) 0f else fit(it.joinToString(DOT), plain, nameSize * 0.95f, iw) }
+        val dateH = if (dateSize == 0f) 0f else tall(plain, nameSize * 0.95f)
+        fun dateLine(p: Panel, at: java.time.ZonedDateTime): String = if (flat) "" else (
+            listOfNotNull(Pen.format("a", at).takeIf { !is24 }, Pen.format("EEE d", at).takeIf { s.showDate }) +
+                more.take(joined).mapNotNull { it.first(p) } + listOf(ahead()).filter { s.difference && p === panels.getOrNull(1) }
+            ).joinToString(DOT)
+
+        private val rows: List<List<Int>> = if (inline) emptyList() else mutableListOf<MutableList<Int>>().also { rows ->
+            more.indices.forEach { n ->
+                val home = rows.firstOrNull { row -> wide((row + n).map { more[it].second }, lineSize) <= iw }
+                if (home != null) home += n else rows += mutableListOf(n)
+            }
+        }
+        fun digits(p: Panel): Float {
+            val n = if (p.stacked) 2 else 1
+            return pen.digitSize(if (p.stacked) "00" else pen.widest, room(p), (left - spare * lineH) / n - 2 * EDGE)
+        }
+        fun timeH(p: Panel) = (if (p.stacked) 2 else 1) * (pen.digitHeight(digits(p)) + 2 * EDGE)
+        /** The height that the time has in every panel, so that what stands under it stands level. */
+        val slot = all.maxOf(::timeH)
+        private val fitting = max(spare, ((left - slot) / lineH).toInt())
+        val lines = min(rows.size, fitting)
+        /** Only a single text that is too long by itself gets smaller, in both cities. */
+        fun lineFit(n: Int) = fit(rows[n].joinToString(DOT) { more[it].second }, plain, lineSize, iw)
+        fun line(p: Panel, n: Int) = rows[n].mapNotNull { more[it].first(p) }.joinToString(DOT)
+        /** The height at the foot that the sun and moon stay clear of. */
+        val below = max(spare, lines) * lineH + laneH
+
+        fun room(p: Panel) = p.r.width() - 2 * pad
+        fun tempW(p: Panel) = temp(p)?.let { width(it, bold, if (top) topSize else tempSize) } ?: 0f
+        /** The longest among cities of one width, whose sun and moon then stand alike. */
+        fun widest(p: Panel, of: (Panel) -> Float) = all.filter { it.r.width() == p.r.width() }.maxOf(of)
+    }
+
+    private fun temp(p: Panel): String? = p.sky.reading?.takeIf { s.tempPlace != Place.HIDDEN }?.let(::degrees)
+
+    /** Whether the small picture shows. A sky with a sun or moon to see has the large one. */
+    private fun picture(p: Panel) = s.drawing && p.sky.reading != null && !(p.sky.open && s.effects)
+
+    private fun panel(p: Panel, m: Plan, c: Canvas) {
         val k = p.colors
         val ink = inkOver(p) ?: k.ink
         val soft = inkOver(p)?.let { alpha(it, 0.92f) } ?: k.soft
-        val pad = if (min(p.r.width(), p.r.height()) < 110) 12f else 18f
-        val padV = if (p.r.height() < 80) 6f else if (p.r.height() < 110) 8f else 16f
-        val x = p.r.left + pad
-        val iw = p.r.width() - 2 * pad
-        val ih = p.r.height() - 2 * padV
-        val low = ih < 112
-        // Too low for a third line: AM or PM joins the name
-        val flat = ih < 58
-        val zone = p.city.zone
-
-        val at = Pen.local(zone, now)
+        val x = p.r.left + m.pad
+        val end = p.r.right - m.pad
+        val iw = m.room(p)
+        val at = Pen.local(p.city.zone, now)
         fun text(t: String, x: Float, base: Float, size: Float, color: Int, weight: Int) = pen.text(c, t, x, base, size, color, weight)
 
         // The row on top: the name, with the temperature and a small picture at the right end
-        val nameSize = (ih * 0.18f).coerceIn(12f, 17f)
-        val temp = p.sky.reading?.takeIf { s.tempPlace != Place.HIDDEN }?.let(::degrees)
-        val top = temp != null && (s.tempPlace == Place.TOP || low)
-        val name = if (s.showNames) p.city.name else ""
-        // A sky with a sun or moon to see has the large one
-        val picture = s.drawing && p.sky.reading != null && !(p.sky.open && s.effects)
-        val smallPicture = picture && low
-        val iconW = if (smallPicture) nameSize * 1.45f + 5f else 0f
-        var topSize = 0f
-        // One size for both cities, as far as the longer pair of words allows
-        if (top) topSize = panels.filter { it.r.width() == p.r.width() }.minOf { q ->
-            val other = q.sky.reading?.let(::degrees) ?: temp!!
-            val otherName = if (s.showNames) width(q.city.name, plain, nameSize) else 0f
-            min(min(s.tempSize.toFloat(), if (low) nameSize * 1.3f else 56f), max(10f, (iw - min(otherName, iw * 0.6f) - iconW - 8f) / width(other, bold, 1f)))
+        val temp = temp(p)
+        val tempW = m.tempW(p)
+        val under = p.r.top + m.padV + m.rowH
+        val base = under - descent(plain, m.nameSize)
+        val iconW = m.iconW(p)
+        if (s.showNames && p.city.name.isNotEmpty()) {
+            val nameSize = fit(p.city.name, plain, m.nameSize, iw - (if (m.top) tempW + 8f else 0f) - iconW)
+            text(p.city.name + if (m.flat && !is24) DOT + Pen.format("a", at) else "", x, base, nameSize, ink, plain)
         }
-        val nameFit = if (name.isEmpty()) 0f else fit(name, plain, nameSize, iw - (if (top) width(temp!!, bold, topSize) + 8f else 0f) - iconW)
-        val rowH = max(if (name.isEmpty()) 0f else tall(plain, nameSize), if (topSize > 0) topSize * 0.95f else 0f)
-        val base = p.r.top + padV + rowH - descent(plain, nameSize)
-        if (name.isNotEmpty()) text(name + if (flat && !is24) " · " + Pen.format("a", at) else "", x, base, nameFit, ink, plain)
-        if (top) text(temp!!, p.r.right - pad - width(temp, bold, topSize), base, topSize, ink, bold)
-        if (smallPicture) SkyArt.picture(c, p.r.right - pad - (if (top) width(temp!!, bold, topSize) + 5f else 0f) - iconW + 5f, base - nameSize * 1.12f, nameSize * 1.45f, p.sky, k, inkOver(p))
+        if (m.top && temp != null) text(temp, end - tempW, base, m.topSize, ink, bold)
+        if (iconW > 0f) SkyArt.picture(c, end - (if (m.top) tempW + 5f else 0f) - iconW + 5f, base - m.nameSize * 1.12f, m.nameSize * 1.45f, p.sky, k, inkOver(p))
 
-        // The line under the time
-        val parts = mutableListOf<String>()
-        if (!is24 && !flat) parts += Pen.format("a", at)
-        if (s.showDate && !flat) parts += Pen.format("EEE d", at)
-        // Words and details: for each, this city's own text and the longest of the two cities, so that both break alike
-        val peers = panels.filter { it.r.width() == p.r.width() }
-        val more = if (flat) emptyList() else (listOf(::weatherWords.takeIf { s.words }).filterNotNull() + s.details.map { d -> { q: Panel -> detail(q, d) } })
-            .mapNotNull { of -> peers.mapNotNull(of).maxByOrNull { width(it, plain, 10f) }?.let { of(p) to it } }
-        fun wide(all: List<String>, size: Float) = width(all.joinToString(" · "), plain, size)
-        val ahead = listOf(ahead()).filter { s.difference && !flat && s.layout != ClockLayout.SOLO }
-        val sampleDate = listOfNotNull("PM".takeIf { !is24 && !flat }, "Wed 28".takeIf { s.showDate && !flat })
-        // In a low panel, the line under the time takes as many as can still be read
-        val fits = if (!low) 0 else more.indices.lastOrNull { n -> wide(sampleDate + more.take(n + 1).map { it.second } + ahead, max(10f, nameSize * 0.76f)) <= iw }?.plus(1) ?: min(1, more.size)
-        val shown = parts + more.take(fits).mapNotNull { it.first } + ahead.filter { index == 1 }
-        val sample = (sampleDate + more.take(fits).map { it.second } + ahead).joinToString(" · ")
-        val dateSize = if (shown.isEmpty()) 0f else fit(sample, plain, nameSize * 0.95f, iw)
-        // The full height even for smaller words, so that the time has one size in both cities
-        val dateH = if (shown.isEmpty()) 0f else tall(plain, nameSize * 0.95f)
-
-        // What stands at the foot of a high panel
-        val lines = mutableListOf<String>()
-        val lineSize = nameSize * if (more.size > 1) 0.74f else 0.85f
-        val lineH = tall(plain, lineSize)
-        // The city's day from midnight to midnight, thinner in a low panel
-        val lane = s.dayBar && p.sky.rise != null && !flat
-        val laneH = if (!lane) 0f else if (low) LANE_LOW else LANE
-        val foot = temp != null && !top
-        var tempSize = if (foot) min(s.tempSize.toFloat(), min(ih * (if (more.size > 1) 0.22f else 0.30f), iw * 0.5f / width(temp!!, bold, 1f))) else 0f
-        val tempH = if (foot) tempSize * 0.95f + 4f else 0f
-        val digitRows = if (p.stacked) 2 else 1
-        if (!low && more.isNotEmpty()) {
-            val free = ih - rowH - dateH - laneH - tempH - digitRows * (26f + 2 * EDGE)
-            val rows = mutableListOf(mutableListOf(more[0]))
-            more.drop(1).forEach { one ->
-                val home = rows.firstOrNull { row -> wide((row + one).map { it.second }, lineSize) <= iw }
-                if (home != null) home += one else rows += mutableListOf(one)
-            }
-            rows.take(max(1, (free / lineH).toInt())).forEach { row -> lines += row.mapNotNull { it.first }.joinToString(" · ") }
-        }
-        val linesH = lines.size * lineH + laneH
-
-        // The time takes what is left
-        val room = ih - rowH - dateH - linesH - tempH - 2f
-        val sampleTime = if (p.stacked) "00" else pen.widest
-        val rows = digitRows
-        val size = pen.digitSize(sampleTime, iw, room / rows - 2 * EDGE)
+        // The time, in the middle of its place, and the line under it
+        val size = m.digits(p)
         val formats = if (p.stacked) listOf(if (is24) "HH" else "hh", "mm") else listOf(if (is24) "HH:mm" else "h:mm")
         val rowTall = pen.digitHeight(size) + 2 * EDGE
-        formats.forEachIndexed { i, fm ->
-            pen.digits(c, Pen.format(fm, at), x, p.r.top + padV + rowH + i * rowTall + EDGE, size, ink)
-        }
-        if (shown.isNotEmpty()) text(shown.joinToString(" · "), x, p.r.top + padV + rowH + rows * rowTall + dateH - descent(plain, dateSize), dateSize, soft, plain)
-        val timeH = rows * rowTall
-        val headEnd = p.r.top + padV + rowH + timeH + dateH
+        val first = under + (m.slot - m.timeH(p)) / 2
+        formats.forEachIndexed { i, fm -> pen.digits(c, Pen.format(fm, at), x, first + i * rowTall + EDGE, size, ink) }
+        val date = m.dateLine(p, at)
+        val headEnd = under + m.slot + m.dateH
+        if (date.isNotEmpty()) text(date, x, headEnd - descent(plain, m.dateSize), m.dateSize, soft, plain)
 
-        var bottom = p.r.bottom - padV
-        lines.asReversed().forEach { l ->
-            if (l.isNotEmpty()) text(l, x, bottom - descent(plain, lineSize), fit(l, plain, lineSize, iw), soft, plain)
-            bottom -= lineH
+        // The foot, from the bottom up
+        var bottom = p.r.bottom - m.padV
+        for (n in m.lines - 1 downTo 0) {
+            val l = m.line(p, n)
+            if (l.isNotEmpty()) text(l, x, bottom - descent(plain, m.lineSize), m.lineFit(n), soft, plain)
+            bottom -= m.lineH
         }
-        if (lane && low) {
-            // Close to the edge, so it keeps clear of the round corners
-            val up = 8f
-            val round = min(s.corner.toFloat(), h / 2)
-            val inset = max(pad, if (round <= up) 0f else round - sqrt(round * round - (round - up) * (round - up)) + 4f)
-            lane(c, p, p.r.left + inset, p.r.bottom - up, p.r.width() - 2 * inset, 4f, ink)
-        } else if (lane) lane(c, p, x, bottom - LANE + 4f, iw, 6f, ink)
-        bottom -= laneH
-        var tempLeft = p.r.right
-        if (foot) {
-            val tw = width(temp!!, bold, tempSize)
-            val y = if (s.tempPlace == Place.UNDER) headEnd + tempSize * 0.92f else bottom - tempSize * 0.08f
-            val tx = if (s.tempPlace == Place.BOTTOM_RIGHT) p.r.right - pad - tw else x
-            tempLeft = tx
-            text(temp, tx, y, tempSize, ink, bold)
+        if (m.lane && p.sky.rise != null) {
+            if (m.low) {
+                // Close to the edge, so it keeps clear of the round corners
+                val up = 8f
+                val round = min(s.corner.toFloat(), h / 2)
+                val inset = max(m.pad, if (round <= up) 0f else round - sqrt(round * round - (round - up) * (round - up)) + 4f)
+                lane(c, p, p.r.left + inset, p.r.bottom - up, p.r.width() - 2 * inset, 4f, ink)
+            } else lane(c, p, x, bottom - LANE + 4f, iw, 6f, ink)
         }
-        if (picture && !low) {
-            val leftTaken = if (foot && s.tempPlace != Place.BOTTOM_RIGHT) width(temp!!, bold, tempSize) + 12f else 0f
-            val rightTaken = if (foot && s.tempPlace == Place.BOTTOM_RIGHT) width(temp!!, bold, tempSize) + 12f else 0f
-            val size2 = min(min(bottom - headEnd - 4f, iw - leftTaken - rightTaken), 110f)
-            if (size2 >= 26f) SkyArt.picture(c, if (rightTaken > 0) x else p.r.right - pad - size2, bottom - size2, size2, p.sky, k, inkOver(p))
+        bottom -= m.laneH
+        val atRight = s.tempPlace == Place.BOTTOM_RIGHT
+        var tempBox = if (m.top && temp != null) RectF(end - tempW - 3f, p.r.top, p.r.right, base + 3f) else null
+        if (m.foot && temp != null) {
+            val y = if (s.tempPlace == Place.UNDER) headEnd + m.tempSize * 0.92f else bottom - m.tempSize * 0.08f
+            val tx = if (atRight) end - tempW else x
+            text(temp, tx, y, m.tempSize, ink, bold)
+            tempBox = RectF(tx - 3f, y - m.tempSize, tx + tempW + 3f, y + 3f)
         }
-        // The sun or moon takes the largest round place that the words leave
-        val timeEnd = x + width(sampleTime, s.weight, size)
-        val tempBox = temp?.let { t ->
-            if (top) RectF(p.r.right - pad - width(t, bold, topSize) - 3f, p.r.top, p.r.right, base + 3f)
-            else RectF(tempLeft - 3f, bottom - tempSize, tempLeft + width(t, bold, tempSize) + 3f, bottom + 3f)
+
+        // The large sun or moon. Its place does not depend on the details that are there today.
+        val timeEnd = x + width(if (p.stacked) "00" else pen.widest, s.weight, size)
+        val still = p.r.bottom - m.padV - m.below
+        val tempEnd = if (m.foot && !atRight) x + m.widest(p, m::tempW) else x
+        val tempTop = if (m.foot && atRight) still - m.tempSize - 4f else still
+        if (picture(p) && !m.low) {
+            val side = min(min(tempTop - headEnd - 4f, end - tempEnd - 12f), 110f).let { if (atRight) min(still - headEnd - 4f, iw - tempW - 12f) else it }
+            if (side >= 26f) SkyArt.picture(c, if (m.foot && atRight) x else end - side, still - side, side, p.sky, k, inkOver(p))
         }
-        val under = p.r.top + padV + rowH
-        val dateEnd = if (shown.isEmpty()) x else x + width(shown.joinToString(" · "), plain, dateSize)
         val edge = p.r.right - 8f
-        val beside = listOf(
-            RectF(max(timeEnd, dateEnd) + 8f, under + 2f, edge, if (low) p.r.bottom - (if (lane) 12f else 3f) else headEnd),
-            RectF(timeEnd + 8f, under + 2f, edge, under + rows * rowTall),
+        val dateEnd = x + m.widest(p) { width(m.dateLine(it, Pen.local(it.city.zone, now)), plain, m.dateSize) }
+        val besideTime = RectF(timeEnd + 8f, under + 2f, edge, under + m.slot)
+        val places = if (m.low) listOf(besideTime, RectF(max(timeEnd, dateEnd) + 8f, under + 2f, edge, p.r.bottom - if (m.lane) 12f else 3f))
+        else listOf(
+            RectF(tempEnd + 10f, headEnd + 4f, edge, tempTop),
+            RectF(max(max(timeEnd, dateEnd), tempEnd) + 8f, under + 2f, edge, tempTop),
+            RectF(max(dateEnd, tempEnd) + 8f, under + m.slot, edge, tempTop),
+            besideTime,
         )
-        // Beside the date and down to the edge, where nothing stands at the foot
-        val besideDate = if (low || foot || lines.isNotEmpty()) emptyList() else listOf(RectF(dateEnd + 8f, under + timeH, edge, if (lane) bottom else p.r.bottom - 6f))
-        val places = if (low) beside else beside + besideDate + listOf(RectF(if (foot && s.tempPlace != Place.BOTTOM_RIGHT) x + width(temp!!, bold, tempSize) + 10f else x, headEnd + 4f, edge, if (foot && s.tempPlace == Place.BOTTOM_RIGHT) bottom - tempSize - 4f else bottom))
-        val most = if (low) 50f else 84f
-        val spot = places.maxBy { min(it.width(), it.height()) }
-        val d = min(most, min(spot.width(), spot.height()))
-        val orb = if (d < 20f || picture) null else RectF(spot.right - d, spot.bottom - d, spot.right, spot.bottom)
+        fun RectF.side() = min(width(), height())
+        // In a low panel the date line may grow, so the place beside the time comes first
+        val spot = if (m.low && besideTime.side() >= 24f) besideTime else places.maxBy { it.side() }
+        val d = min(if (m.low) 50f else 84f, spot.side())
+        val orb = if (d < 20f || picture(p)) null else RectF(spot.right - d, spot.bottom - d, spot.right, spot.bottom)
         fun RectF.inPanel() = RectF(this).apply { offset(-p.r.left, -p.r.top) }
         p.words = SkyLayers.Words(timeEnd - p.r.left, orb?.inPanel(), tempBox?.inPanel())
     }
@@ -224,8 +254,6 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
         c.drawCircle(at(now), y + high / 2, high * 0.92f, fill(ink))
         c.drawCircle(at(now), y + high / 2, high * 0.47f, fill(if (p === panels[0]) p.colors.a else p.colors.b))
     }
-
-    private fun weatherWords(p: Panel): String? = p.sky.words
 
     private fun detail(p: Panel, one: Detail): String? {
         val r = p.sky.reading ?: return null
@@ -263,6 +291,7 @@ class SkyClock(private val ctx: Context, private val s: Style, private val w: Fl
     private fun descent(weight: Int, size: Float) = pen.descent(weight, size)
 
     companion object {
+        private const val DOT = " · "
         /** Free room above and below the digits, in dp. */
         private const val EDGE = 3f
         /** The height of the day bar with its room. */

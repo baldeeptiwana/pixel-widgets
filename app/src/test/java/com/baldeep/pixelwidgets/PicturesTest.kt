@@ -354,6 +354,36 @@ class PicturesTest {
         } } } }
     }
 
+    /** A clock two rows high, with none to all of the details. Only the lines at the foot may differ. */
+    @Test
+    fun detailsMoveNothingElse() {
+        val s = Style.clock.withSky().copy(layout = ClockLayout.BIG, font = WidgetFont.FREDOKA, weight = 1, shadow = true, corner = 40, fahrenheit = false,
+            tempPlace = Place.BOTTOM_LEFT, tempSize = 40, words = true, difference = true, drawing = true)
+        Weather.sample = { if (it.name == "Patiala") Reading(0, 8.0, 5.0, 6.0, 93.0, 0.0, 17.0, 6.0) else Reading(0, 14.0, 9.0, 11.0, 63.0, 0.0, 16.0, 3.0) }
+        val sets = listOf(emptyList(), listOf(Detail.FEELS), listOf(Detail.FEELS, Detail.HUMIDITY, Detail.RAIN), Detail.entries)
+        captureRoboImage("build/pictures/steady.png") { AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            sets.forEach { WidgetPreview(Kind.CLOCK, s.copy(details = it), day, 374f, 203f, 1) }
+            WidgetPreview(Kind.CLOCK, s.copy(details = sets[1], layout = ClockLayout.DUO), day, 374f, 203f, 1)
+        } } } }
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val px = ctx.resources.displayMetrics.density
+        // From the top down to the date, and the place of the sun
+        fun head(style: Style, w: Float, h: Float): Pair<List<Int>, List<Int>> {
+            val clock = SkyClock(ctx, style, w, h)
+            val all = clock.time()
+            val part = android.graphics.Bitmap.createBitmap(all, 0, 0, all.width, (all.height * 0.45f).toInt())
+            val pixels = IntArray(part.width * part.height).also { part.getPixels(it, 0, part.width, 0, 0, part.width, part.height) }
+            val v = clock.build().apply(ctx, android.widget.FrameLayout(ctx))
+            val sun = v.findViewById<android.view.ViewGroup>(R.id.p0).getChildAt(0).findViewById<android.view.View>(R.id.art).layoutParams as android.view.ViewGroup.MarginLayoutParams
+            return pixels.toList() to listOf(sun.width, sun.rightMargin, sun.bottomMargin, sun.marginEnd, (px * 10).toInt())
+        }
+        for (h in listOf(203f, 260f)) for (place in listOf(Place.BOTTOM_LEFT, Place.TOP)) {
+            val all = sets.map { head(s.copy(details = it, tempPlace = place, lat1 = 0.0, lon1 = 0.0, lat2 = 0.0, lon2 = 180.0), 374f, h) }
+            org.junit.Assert.assertTrue("$h $place", all.all { it == all[0] })
+        }
+        Weather.sample = null
+    }
+
     @Test
     fun severalDetails() {
         val s = Style.clock.withSky().copy(details = Detail.entries, words = true)
@@ -439,7 +469,7 @@ class PicturesTest {
 
     @Test
     fun home() = captureRoboImage("build/pictures/home.png") {
-        AppTheme { Surface { HomeContent(emptySet(), null, emptyList(), {}, {}) } }
+        AppTheme { Surface { HomeContent(Health.permissions, day, listOf(Kind.CLOCK to 901, Kind.FIT to 902), {}, {}) } }
     }
 
     @Test

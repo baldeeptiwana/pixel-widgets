@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -38,8 +39,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -239,10 +244,10 @@ fun Editor(
             key(fetched) { WidgetPreview(kind, s, data, w, if (tall) 190f else h, ground) }
             if (kind == Kind.FIT && sample) SampleNote()
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Bright", "Dark", "Pale").forEachIndexed { i, n -> FilterChip(ground == i, { ground = i }, { Text(n) }) }
-                    if (!placed && kind != Kind.FOLDER) FilterChip(tall, { tall = !tall }, { Text("Two rows high") })
-                }
+                val grounds = listOf("bright", "dark", "pale")
+                TextButton(onClick = { ground = (ground + 1) % grounds.size }) { Text("Backdrop: ${grounds[ground]}") }
+                if (!placed && kind != Kind.FOLDER) TextButton(onClick = { tall = !tall }) { Text(if (tall) "Two rows" else "One row") }
+                Box(Modifier.weight(1f))
                 FilledTonalButton(onClick = { onUndo?.invoke() }, Modifier.padding(start = 8.dp), enabled = onUndo != null) {
                     Icon(painterResource(R.drawable.ic_undo), null, Modifier.size(18.dp))
                     Text("Undo", Modifier.padding(start = 6.dp))
@@ -255,8 +260,8 @@ fun Editor(
             }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when {
                 tabs[tab] == "Look" -> Look(kind, s, onChange)
@@ -272,84 +277,100 @@ fun Editor(
 
 // --- The tabs
 
+private fun percent(n: Int) = if (n == 0) "Invisible" else "$n%"
+private fun colorName(c: Int, auto: String) = if (c == AUTO) auto else if (c == FROM_WALLPAPER) "Wallpaper" else "Custom"
+private fun sum(vararg parts: String?) = parts.filterNotNull().joinToString(" · ")
+
 @Composable
 private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
-    if (kind == Kind.FOLDER) FolderIcons(s, set)
-    Group("Start from") {
-        Chips(presets(kind), { it.label }, { it.apply(s) == s }) { set(it.apply(s)) }
+    val blocks = s.fitLayout == FitLayout.BLOCKS
+    Section("Ready-made looks", presets(kind).firstOrNull { it.apply(s) == s }?.label ?: "Start from one, or use your own", first = true) {
+        Group("Start from") { Chips(presets(kind), { it.label }, { it.apply(s) == s }) { set(it.apply(s)) } }
+        HorizontalDivider()
+        SavedLooks(s, set)
     }
-    SavedLooks(s, set)
-    Group("Card color") {
-        val ctx = LocalContext.current
-        var custom by remember { mutableStateOf(false) }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Scheme.entries.filter { it != Scheme.SKY || kind != Kind.FOLDER }.forEach { c ->
-                Swatch(c.label, Color(cardColor(ctx, s.copy(scheme = c))), s.scheme == c) {
-                    if (c == Scheme.SKY) return@Swatch set(s.withSky())
-                    // A new color on an invisible card would not show
-                    set(s.copy(scheme = c, cardOpacity = if (s.cardOpacity == 0) 100 else s.cardOpacity))
-                    if (c == Scheme.CUSTOM) custom = true
+    if (kind == Kind.FOLDER) Section("Icons", sum(s.iconColors.label, s.iconShape.label, "Size ${s.iconSize}")) { FolderIcons(s, set) }
+    Section("Background", sum(s.scheme.label, percent(s.cardOpacity))) {
+        Group("Card color") {
+            val ctx = LocalContext.current
+            var custom by remember { mutableStateOf(false) }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Scheme.entries.filter { it != Scheme.SKY || kind != Kind.FOLDER }.forEach { c ->
+                    Swatch(c.label, Color(cardColor(ctx, s.copy(scheme = c))), s.scheme == c) {
+                        if (c == Scheme.SKY) return@Swatch set(s.withSky())
+                        // A new color on an invisible card would not show
+                        set(s.copy(scheme = c, cardOpacity = if (s.cardOpacity == 0) 100 else s.cardOpacity))
+                        if (c == Scheme.CUSTOM) custom = true
+                    }
                 }
             }
+            if (custom) ColorDialog(s.customColor, { custom = false }) { set(s.copy(scheme = Scheme.CUSTOM, customColor = it)); custom = false }
         }
-        if (custom) ColorDialog(s.customColor, { custom = false }) { set(s.copy(scheme = Scheme.CUSTOM, customColor = it)); custom = false }
+        Slide("Card opacity", s.cardOpacity, 0..100, ::percent) { set(s.copy(cardOpacity = it)) }
+        Slide("Roundness", s.corner, 0..48, { "$it" }) { set(s.copy(corner = it)) }
     }
-    Slide("Card opacity", s.cardOpacity, 0..100, { if (it == 0) "Invisible" else "$it%" }) { set(s.copy(cardOpacity = it)) }
-    if (kind == Kind.FIT) {
-        // A color of its own at a low opacity would hardly show
-        val blocks = s.fitLayout == FitLayout.BLOCKS
+    if (kind == Kind.FIT) Section(if (blocks) "Blocks" else "Pills and icons", sum(s.fitLayout.label, colorName(s.accent, if (blocks) "A color for each" else "Automatic"))) {
         Group("Layout") { Chips(FitLayout.entries, { it.label }, { s.fitLayout == it }) { set(s.copy(fitLayout = it)) } }
         ColorChoice(if (blocks) "Block colors" else "Icons, dots and bars", s.accent, if (blocks) "One for each" else "Automatic") { set(s.copy(accent = it)) }
         if (blocks && s.accent == AUTO) BlockColors(s, set)
+        HorizontalDivider()
+        // A color of its own at a low opacity would hardly show
         ColorChoice(if (blocks) "Blocks without a goal" else "Pill color", s.pillColor) { set(s.copy(pillColor = it, pillOpacity = if (it == AUTO) 45 else if (s.pillColor == AUTO) 100 else s.pillOpacity)) }
+        Slide(if (blocks) "Their opacity" else "Pill opacity", s.pillOpacity, 0..100, ::percent) { set(s.copy(pillOpacity = it)) }
     }
-    if (kind == Kind.FIT) Slide(if (s.fitLayout == FitLayout.BLOCKS) "Opacity of blocks without a goal" else "Pill opacity", s.pillOpacity, 0..100, { if (it == 0) "Invisible" else "$it%" }) { set(s.copy(pillOpacity = it)) }
-    Slide("Roundness", s.corner, 0..48, { "$it" }) { set(s.copy(corner = it)) }
     // A folder without names has no text
     if (kind == Kind.FOLDER && !s.appNames) return
-    Group("Text color") {
-        var custom by remember { mutableStateOf(false) }
-        val fixed = listOf(0 to "Automatic", AColor.WHITE to "White", AColor.BLACK to "Black")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            fixed.forEach { (c, n) -> FilterChip(s.ink == c, { set(s.copy(ink = c)) }, { Text(n) }) }
-            FilterChip(fixed.none { it.first == s.ink }, { custom = true }, { Text("Custom") })
-        }
-        if (custom) ColorDialog(if (s.ink == 0) AColor.WHITE else s.ink, { custom = false }) { set(s.copy(ink = it)); custom = false }
-    }
-    Group("Font") {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WidgetFont.entries.forEach { f ->
-                FilterChip(s.font == f, { set(s.copy(font = f)) }, { Text(f.label, fontFamily = remember(f) { FontFamily(Font(f.fonts[1])) }) })
+    val weights = listOf("Light", "Medium", "Bold")
+    val hasWeights = s.font.fonts.distinct().size > 1
+    Section("Text", sum(s.font.label, weights[s.weight].takeIf { hasWeights }, "${s.scale}%")) {
+        Group("Font") {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WidgetFont.entries.forEach { f ->
+                    FilterChip(s.font == f, { set(s.copy(font = f)) }, { Text(f.label, fontFamily = remember(f) { FontFamily(Font(f.fonts[1])) }) })
+                }
             }
         }
-        if (s.font.fonts.distinct().size > 1) Chips(listOf(0, 1, 2), { listOf("Light", "Medium", "Bold")[it] }, { s.weight == it }) { set(s.copy(weight = it)) }
+        if (hasWeights) Group("Thickness") { Chips(listOf(0, 1, 2), { weights[it] }, { s.weight == it }) { set(s.copy(weight = it)) } }
+        Slide("Text size", s.scale, 60..(if (kind == Kind.CLOCK) 100 else 125), { "$it%" }) { set(s.copy(scale = it)) }
+        Group("Text color") {
+            var custom by remember { mutableStateOf(false) }
+            val fixed = listOf(0 to "Automatic", AColor.WHITE to "White", AColor.BLACK to "Black")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                fixed.forEach { (c, n) -> FilterChip(s.ink == c, { set(s.copy(ink = c)) }, { Text(n) }) }
+                FilterChip(fixed.none { it.first == s.ink }, { custom = true }, { Text("Custom") })
+            }
+            if (custom) ColorDialog(if (s.ink == 0) AColor.WHITE else s.ink, { custom = false }) { set(s.copy(ink = it)); custom = false }
+        }
+        Toggle("Text shadow", "Easier to read on a busy wallpaper", s.shadow) { set(s.copy(shadow = it)) }
     }
-    Slide("Text size", s.scale, 60..(if (kind == Kind.CLOCK) 100 else 125), { "$it%" }) { set(s.copy(scale = it)) }
-    Toggle("Text shadow", "Easier to read on a busy wallpaper", s.shadow) { set(s.copy(shadow = it)) }
 }
 
 @Composable
 private fun Clocks(s: Style, set: (Style) -> Unit) {
-    Group("Layout") { Chips(ClockLayout.entries, { it.label }, { s.layout == it }) { set(s.copy(layout = it)) } }
-    PlaceRow("First clock", s.name1) { set(s.copy(name1 = it.name, zone1 = it.zone, lat1 = it.lat, lon1 = it.lon)) }
-    if (s.layout != ClockLayout.SOLO) PlaceRow("Second clock", s.name2) { set(s.copy(name2 = it.name, zone2 = it.zone, lat2 = it.lat, lon2 = it.lon)) }
-    Group("Hours") { Chips(listOf(0, 12, 24), { if (it == 0) "Like the phone" else "$it-hour" }, { s.hours == it }) { set(s.copy(hours = it)) } }
-    Toggle("City names", null, s.showNames) { set(s.copy(showNames = it)) }
-    Toggle("Day and date", null, s.showDate) { set(s.copy(showDate = it)) }
-    TapRow("A tap opens", s.tapClock, listOf(Tap.ALARMS, Tap.REFRESH, Tap.SETTINGS)) { set(s.copy(tapClock = it)) }
+    val solo = s.layout == ClockLayout.SOLO
+    Section("Cities", sum(s.name1, s.name2.takeIf { !solo }), first = true) {
+        PlaceRow("First clock", s.name1) { set(s.copy(name1 = it.name, zone1 = it.zone, lat1 = it.lat, lon1 = it.lon)) }
+        if (!solo) PlaceRow("Second clock", s.name2) { set(s.copy(name2 = it.name, zone2 = it.zone, lat2 = it.lat, lon2 = it.lon)) }
+    }
+    val hours = { it: Int -> if (it == 0) "Like the phone" else "$it-hour" }
+    Section("Layout and time", sum(s.layout.label, hours(s.hours))) {
+        Group("Layout") { Chips(ClockLayout.entries, { it.label }, { s.layout == it }) { set(s.copy(layout = it)) } }
+        Group("Hours") { Chips(listOf(0, 12, 24), hours, { s.hours == it }) { set(s.copy(hours = it)) } }
+    }
+    val sky = s.scheme == Scheme.SKY
+    Section("Shown with the time", sum("City names".takeIf { s.showNames }, "Date".takeIf { s.showDate }, "Time difference".takeIf { s.difference && sky }).ifEmpty { "Nothing" }) {
+        Toggle("City names", null, s.showNames) { set(s.copy(showNames = it)) }
+        Toggle("Day and date", null, s.showDate) { set(s.copy(showDate = it)) }
+        if (sky) Toggle("Time difference", "How far ahead or behind the second city is", s.difference) { set(s.copy(difference = it)) }
+    }
+    Section("Tap", Tap.label(LocalContext.current, s.tapClock)) {
+        TapRow("A tap opens", s.tapClock, listOf(Tap.ALARMS, Tap.REFRESH, Tap.SETTINGS)) { set(s.copy(tapClock = it)) }
+    }
 }
 
 @Composable
 private fun Numbers(s: Style, set: (Style) -> Unit) {
-    Slide("Daily step goal", s.goal / 500, 2..60, { "%,d".format(it * 500) }) { set(s.copy(goal = it * 500)) }
-    if (s.fitLayout == FitLayout.BLOCKS) {
-        val unit = if (s.miles) 1609.344 else 1000.0
-        if (Stat.DISTANCE in s.stats) Slide("Distance goal", (s.goalMeters / unit * 2).roundToInt(), 1..40, { "${it / 2.0} " + if (s.miles) "mi" else "km" }) { set(s.copy(goalMeters = (it * unit / 2).roundToInt())) }
-        if (Stat.TOTAL in s.stats) Slide("Calories goal", s.goalKcal / 50, 20..100, { "%,d".format(it * 50) }) { set(s.copy(goalKcal = it * 50)) }
-        if (Stat.FLOORS in s.stats) Slide("Floors goal", s.goalFloors, 1..50, { "$it" }) { set(s.copy(goalFloors = it)) }
-        if (Stat.SLEEP in s.stats) Slide("Sleep goal", s.goalSleep / 15, 16..48, { "${it / 4}h ${it % 4 * 15}m" }) { set(s.copy(goalSleep = it * 15)) }
-    }
-    Group("Show") {
+    Section("Numbers shown", sum(*s.stats.map { it.label }.toTypedArray(), "Heart rate".takeIf { s.showHeart }).ifEmpty { "Only steps" }, first = true) {
         Text("One row high, the widget fits heart rate and the first three that are on. Make it two rows high for more.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Stat.entries.forEach { st ->
             Toggle(st.label, if (st == Stat.ACTIVE) "Google Health doesn't share this, so it shows a dash" else null, st in s.stats) { on -> set(s.copy(stats = Stat.entries.filter { if (it == st) on else it in s.stats })) }
@@ -358,10 +379,25 @@ private fun Numbers(s: Style, set: (Style) -> Unit) {
         if (s.fitLayout == FitLayout.CARDS) Toggle("Last 7 days", "Bars, when the widget is two rows high", s.showWeek) { set(s.copy(showWeek = it)) }
         if (s.fitLayout == FitLayout.CARDS) Toggle("Time of the last reading", "Tells how old your Fitbit's last sync is", s.showTime) { set(s.copy(showTime = it)) }
     }
-    Group("Distance in") { Chips(listOf(true, false), { if (it) "Miles" else "Kilometers" }, { s.miles == it }) { set(s.copy(miles = it)) } }
+    Section("Goals", "%,d steps".format(s.goal)) {
+        Slide("Daily step goal", s.goal / 500, 2..60, { "%,d".format(it * 500) }) { set(s.copy(goal = it * 500)) }
+        if (s.fitLayout == FitLayout.BLOCKS) {
+            val unit = if (s.miles) 1609.344 else 1000.0
+            if (Stat.DISTANCE in s.stats) Slide("Distance goal", (s.goalMeters / unit * 2).roundToInt(), 1..40, { "${it / 2.0} " + if (s.miles) "mi" else "km" }) { set(s.copy(goalMeters = (it * unit / 2).roundToInt())) }
+            if (Stat.TOTAL in s.stats) Slide("Calories goal", s.goalKcal / 50, 20..100, { "%,d".format(it * 50) }) { set(s.copy(goalKcal = it * 50)) }
+            if (Stat.FLOORS in s.stats) Slide("Floors goal", s.goalFloors, 1..50, { "$it" }) { set(s.copy(goalFloors = it)) }
+            if (Stat.SLEEP in s.stats) Slide("Sleep goal", s.goalSleep / 15, 16..48, { "${it / 4}h ${it % 4 * 15}m" }) { set(s.copy(goalSleep = it * 15)) }
+        }
+    }
+    Section("Units", if (s.miles) "Miles" else "Kilometers") {
+        Group("Distance in") { Chips(listOf(true, false), { if (it) "Miles" else "Kilometers" }, { s.miles == it }) { set(s.copy(miles = it)) } }
+    }
+    val ctx = LocalContext.current
     val taps = listOf(Tap.REFRESH, Tap.HEALTH, Tap.SETTINGS)
-    TapRow("A tap on the steps", s.tapSteps, taps) { set(s.copy(tapSteps = it)) }
-    TapRow("A tap on the rest", s.tapRest, taps) { set(s.copy(tapRest = it)) }
+    Section("Taps", listOf(s.tapSteps, s.tapRest).distinct().joinToString(" · ") { Tap.label(ctx, it) }) {
+        TapRow("A tap on the steps", s.tapSteps, taps) { set(s.copy(tapSteps = it)) }
+        TapRow("A tap on the rest", s.tapRest, taps) { set(s.copy(tapRest = it)) }
+    }
 }
 
 @Composable
@@ -421,10 +457,10 @@ private fun Saved(kind: Kind, s: Style, set: (Style) -> Unit) {
         Kind.FIT -> "colors, fonts, sizes, layout, numbers and goals"
         Kind.FOLDER -> "its apps, their order, icons and colors"
     }
-    Group("Save these settings") {
+    Panel { Group("Save these settings") {
         Text("Keeps everything about this widget: $what.", style = MaterialTheme.typography.bodyMedium)
         Button(onClick = { naming = true }) { Text("Save settings") }
-    }
+    } }
     val (own, auto) = setups.partition { it.name != null }
     @Composable
     fun row(one: Setup) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -436,11 +472,11 @@ private fun Saved(kind: Kind, s: Style, set: (Style) -> Unit) {
         if (one.name != null) TextButton(onClick = { deleting = one }) { Text("Delete") }
         FilledTonalButton(enabled = one.style != s, onClick = { set(one.style) }) { Text(if (one.style == s) "In use" else "Restore") }
     }
-    if (own.isNotEmpty()) Group("Your saved settings") { own.forEach { row(it) } }
-    if (auto.isNotEmpty()) Group("Before your last changes") {
+    if (own.isNotEmpty()) Panel { Group("Your saved settings") { own.forEach { row(it) } } }
+    if (auto.isNotEmpty()) Panel { Group("Before your last changes") {
         Text("The app keeps the last five by itself, from all widgets of this kind.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         auto.forEach { row(it) }
-    }
+    } }
     if (setups.isNotEmpty()) Text("Restore shows the settings in the preview. Tap Done to put them on your Home screen.", style = MaterialTheme.typography.bodyMedium)
     if (naming) {
         var name by remember { mutableStateOf("") }
@@ -515,10 +551,41 @@ private fun AppDialog(close: () -> Unit, pick: (String) -> Unit) {
 
 // --- The controls
 
+/** A card that holds settings of one kind. */
+@Composable
+fun Panel(content: @Composable ColumnScope.() -> Unit) = Card(
+    shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+) { Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(16.dp), content = content) }
+
+/** A [Panel] that opens with a tap. Closed, it tells in [now] how things are set. [first]: open from the start. */
+@Composable
+fun Section(title: String, now: String, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    // By name, as another widget setting can add or remove a section above
+    key(title) {
+        var open by rememberSaveable { mutableStateOf(first) }
+        Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Close" else "Open") { open = !open }.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(now, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(if (open) 180f else 0f))
+            }
+            if (open) {
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(20.dp), content = content)
+            }
+        }
+    }
+}
+
 @Composable
 fun Group(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(title, style = MaterialTheme.typography.titleSmall)
         content()
     }
 }
@@ -534,7 +601,7 @@ fun <T> Chips(all: List<T>, label: (T) -> String, on: (T) -> Boolean, pick: (T) 
 fun Slide(title: String, value: Int, range: IntRange, show: (Int) -> String, set: (Int) -> Unit) {
     Column {
         Row {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Text(show(value), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
         }
         Slider(
@@ -685,33 +752,41 @@ private fun WeatherTab(s: Style, set: (Style) -> Unit) {
         Text("For weather on an invisible background, use it and then set Card opacity to 0.", style = MaterialTheme.typography.bodyMedium)
         return
     }
-    Group("Colors") {
-        Chips(Tone.entries, { it.label }, { s.tone == it }) { set(s.copy(tone = it)) }
-        Text("Weather: yellow by day, black by night, blue in the rain. Wallpaper: your phone's own colors.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    Toggle("Sunrise and sunset bar", "The day from midnight to midnight. The colored part is daylight, and the ring is the time now.", s.dayBar) { set(s.copy(dayBar = it)) }
-    Toggle("Weather", "From Open-Meteo.com, about every 30 minutes. Off: only day and night.", s.weather) { set(s.copy(weather = it)) }
+    Panel { Toggle("Weather", "From Open-Meteo.com, about every 30 minutes. Off: only day and night.", s.weather) { set(s.copy(weather = it)) } }
     if (s.weather) {
-        Group("Temperature") {
-            Chips(Place.entries, { it.label }, { s.tempPlace == it }) { set(s.copy(tempPlace = it)) }
-            Text("One row high, it stays at the top right.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (s.tempPlace != Place.HIDDEN) {
-            Slide("Temperature size", s.tempSize, 12..56, { "$it" }) { set(s.copy(tempSize = it)) }
-            Chips(listOf(true, false), { if (it) "Fahrenheit" else "Celsius" }, { s.fahrenheit == it }) { set(s.copy(fahrenheit = it)) }
-        }
-        Toggle("Weather in words", "Such as Partly cloudy", s.words) { set(s.copy(words = it)) }
-        Group("Extra details") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Detail.entries.forEach { one ->
-                    FilterChip(one in s.details, { set(s.copy(details = Detail.entries.filter { (it in s.details) != (it == one) })) }, { Text(one.label) })
-                }
+        Section("Temperature", if (s.tempPlace == Place.HIDDEN) "Hidden" else sum(s.tempPlace.label, if (s.fahrenheit) "Fahrenheit" else "Celsius"), first = true) {
+            Group("Place") {
+                Chips(Place.entries, { it.label }, { s.tempPlace == it }) { set(s.copy(tempPlace = it)) }
+                Text("One row high, it stays at the top right.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Pick as many as you like. The clock shows those that fit. Make the widget higher for more.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (s.tempPlace != Place.HIDDEN) {
+                Slide("Temperature size", s.tempSize, 12..56, { "$it" }) { set(s.copy(tempSize = it)) }
+                Group("Unit") { Chips(listOf(true, false), { if (it) "Fahrenheit" else "Celsius" }, { s.fahrenheit == it }) { set(s.copy(fahrenheit = it)) } }
+            }
         }
-        Toggle("Weather picture", "A small cloud, rain or snow. A clear sky has the large sun or moon instead.", s.drawing) { set(s.copy(drawing = it)) }
+        Section("Details", sum("In words".takeIf { s.words }, *s.details.map { it.label }.toTypedArray()).ifEmpty { "None" }) {
+            Toggle("Weather in words", "Such as Partly cloudy", s.words) { set(s.copy(words = it)) }
+            Group("Extra details") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Detail.entries.forEach { one ->
+                        FilterChip(one in s.details, { set(s.copy(details = Detail.entries.filter { (it in s.details) != (it == one) })) }, { Text(one.label) })
+                    }
+                }
+                Text("Pick as many as you like. The clock shows those that fit. Make the widget higher for more.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
-    Toggle("Sky in the background", "Sun, moon, stars, rain, snow, clouds and wind", s.effects) { set(s.copy(effects = it)) }
-    if (s.effects) Toggle("Make it move", "Only while you see the Home screen", s.moving) { set(s.copy(moving = it)) }
-    Toggle("Time difference", null, s.difference) { set(s.copy(difference = it)) }
+    Section("Sky", sum(s.tone.label + " colors", if (!s.effects) "Plain" else if (s.moving) "Moving" else "Still")) {
+        Group("Colors") {
+            Chips(Tone.entries, { it.label }, { s.tone == it }) { set(s.copy(tone = it)) }
+            Text("Weather: yellow by day, black by night, blue in the rain. Wallpaper: your phone's own colors.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        HorizontalDivider()
+        Toggle("Sky in the background", "Sun, moon, stars, rain, snow, clouds and wind", s.effects) { set(s.copy(effects = it)) }
+        if (s.effects) Toggle("Make it move", "Only while you see the Home screen", s.moving) { set(s.copy(moving = it)) }
+        if (s.weather) Toggle("Weather picture", "A small cloud, rain or snow. A clear sky has the large sun or moon instead.", s.drawing) { set(s.copy(drawing = it)) }
+    }
+    Section("Sunrise and sunset", if (s.dayBar) "Bar on" else "Bar off") {
+        Toggle("Bar of the day", "From midnight to midnight. The colored part is daylight, and the ring is the time now.", s.dayBar) { set(s.copy(dayBar = it)) }
+    }
 }
