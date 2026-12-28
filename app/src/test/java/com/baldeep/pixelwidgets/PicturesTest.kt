@@ -189,6 +189,84 @@ class PicturesTest {
         }
     }
 
+    /** Every sky, by day and by night, each with its layers. */
+    @Test
+    fun everySky() {
+        val s = Style.clock.withSky().copy(font = WidgetFont.FREDOKA, weight = 1, lat1 = 0.0, lon1 = 0.0, lat2 = 0.0, lon2 = 180.0)
+        val codes = listOf(0, 2, 3, 45, 63, 73, 95)
+        for (high in listOf(false, true)) under(0, 0) {
+            captureRoboImage("build/pictures/skies-${if (high) "high" else "low"}.png") { AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                codes.forEach { code ->
+                    // Longitudes a little apart, so that each picture finds its own weather
+                    Weather.sample = { Reading(((it.lat ?: 0.0) * 1000).toInt(), 21.6, 16.0, 22.4, 61.0, 20.0, 24.0, 11.0) }
+                    val at = code / 1000.0 + 0.0001
+                    WidgetPreview(Kind.CLOCK, s.copy(lat1 = at, lat2 = at), day, 374f, if (high) 150f else 96f, 1)
+                }
+            } } } }
+        }
+    }
+
+    @Test
+    fun tonesAndDetails() = under(2, 61, 20.0) {
+        val s = Style.clock.withSky().copy(font = WidgetFont.FREDOKA)
+        Weather.sample = { Reading(if (it.name == "Patiala") 61 else 0, 21.6, 20.0, 22.4, 61.0, 20.0, 24.0, 11.0) }
+        captureRoboImage("build/pictures/tones.png") { AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            WidgetPreview(Kind.CLOCK, s.copy(tone = Tone.DARK, detail = Detail.VPD), day, 374f, 96f)
+            WidgetPreview(Kind.CLOCK, s.copy(tone = Tone.LIGHT, detail = Detail.RANGE), day, 374f, 96f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(tone = Tone.WALLPAPER, detail = Detail.FEELS), day, 374f, 96f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(tempPlace = Place.BOTTOM_LEFT, tempSize = 40, words = true, detail = Detail.RAIN, sunTimes = true), day, 374f, 200f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(sunTimes = true, detail = Detail.HUMIDITY), day, 200f, 330f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(cardOpacity = 0, shadow = true), day, 374f, 96f)
+        } } } }
+    }
+
+    /** The size and the lines of the clock in the earlier World Clock widget. */
+    @Test
+    fun likeTheWorldClock() = under(0, 0) {
+        val s = Style.clock.withSky().copy(fahrenheit = false, tempPlace = Place.BOTTOM_LEFT, tempSize = 40)
+        captureRoboImage("build/pictures/world-clock.png") { AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            WidgetPreview(Kind.CLOCK, s, day, 374f, 203f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(sunTimes = true, difference = true), day, 374f, 203f, 1)
+            WidgetPreview(Kind.CLOCK, s.copy(tempPlace = Place.TOP), day, 374f, 203f, 1)
+        } } } }
+    }
+
+    /** Android drops a widget whose pictures take more than one and a half screens. */
+    @Test
+    @Config(sdk = [35], qualifiers = "w411dp-h917dp-480dpi")
+    fun picturesStayWithinAndroidsLimit() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        fun bytes(v: android.view.View): Long = when (v) {
+            is android.view.ViewGroup -> (0 until v.childCount).sumOf { bytes(v.getChildAt(it)) }
+            is android.widget.ImageView -> (v.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.allocationByteCount?.toLong() ?: 0L
+            else -> 0L
+        }
+        org.junit.Assert.assertTrue(Ticker.room(ctx) > 0)
+        under(95, 73) {
+            for ((w, h) in listOf(374f to 96f, 374f to 200f, 374f to 420f, 180f to 96f)) for (s in listOf(Style.clock.copy(cardOpacity = 100), Style.clock.withSky())) {
+                val v = ClockViews.build(ctx, s, w, h).apply(ctx, android.widget.FrameLayout(ctx))
+                val one = (w * h * 4 * ctx.resources.displayMetrics.density.let { it * it }).toLong()
+                val all = bytes(v) + one * Ticker.most(ctx, s, w, h)
+                org.junit.Assert.assertTrue("$w x $h: $all of ${Ticker.room(ctx)}", all <= Ticker.room(ctx))
+            }
+        }
+    }
+
+    /** Each layer of the sky must have an animation that never ends. */
+    @Test
+    fun theSkyMoves() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        for (code in listOf(0, 2, 3, 45, 63, 73, 95)) under(code, code, 30.0) {
+            val v = ClockViews.build(ctx, Style.clock.withSky(), 374f, 96f).apply(ctx, android.widget.FrameLayout(ctx))
+            for (id in listOf(R.id.p0, R.id.p1)) {
+                val layers = v.findViewById<android.view.ViewGroup>(id)
+                val moving = (0 until layers.childCount).mapNotNull { (layers.getChildAt(it) as android.view.ViewGroup).layoutAnimation }
+                org.junit.Assert.assertTrue("weather $code", moving.isNotEmpty())
+                org.junit.Assert.assertTrue(moving.all { it.animation.repeatCount == android.view.animation.Animation.INFINITE })
+            }
+        }
+    }
+
     @Test
     fun home() = captureRoboImage("build/pictures/home.png") {
         AppTheme { Surface { HomeContent(emptySet(), null, emptyList(), {}, {}) } }

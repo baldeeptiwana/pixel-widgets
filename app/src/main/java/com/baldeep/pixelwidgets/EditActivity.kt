@@ -533,6 +533,10 @@ private fun WeatherTab(s: Style, set: (Style) -> Unit) {
         Text("For weather on an invisible background, use it and then set Card opacity to 0.", style = MaterialTheme.typography.bodyMedium)
         return
     }
+    Group("Colors") {
+        Chips(Tone.entries, { it.label }, { s.tone == it }) { set(s.copy(tone = it)) }
+        Text("Weather: yellow by day, black by night, blue in the rain. Wallpaper: your phone's own colors.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     Toggle("Weather", "From Open-Meteo.com, about every 30 minutes. Off: only day and night.", s.weather) { set(s.copy(weather = it)) }
     if (s.weather) {
         Group("Temperature") {
@@ -544,10 +548,13 @@ private fun WeatherTab(s: Style, set: (Style) -> Unit) {
             Chips(listOf(true, false), { if (it) "Fahrenheit" else "Celsius" }, { s.fahrenheit == it }) { set(s.copy(fahrenheit = it)) }
         }
         Toggle("Weather in words", "Such as Partly cloudy", s.words) { set(s.copy(words = it)) }
-        Toggle("Weather picture", "Sun, moon, clouds or rain", s.drawing) { set(s.copy(drawing = it)) }
+        Group("Extra detail") {
+            Chips(Detail.entries, { it.label }, { s.detail == it }) { set(s.copy(detail = it)) }
+        }
+        Toggle("Weather picture", "A small one. It takes the place of the large sun and moon.", s.drawing) { set(s.copy(drawing = it)) }
     }
     Toggle("Sky in the background", "Stars, rain, snow, clouds and wind", s.effects) { set(s.copy(effects = it)) }
     if (s.effects) Toggle("Make it move", "Only while you see the Home screen", s.moving) { set(s.copy(moving = it)) }
-    Toggle("Sunrise and sunset", "When the widget is two rows high", s.sunTimes) { set(s.copy(sunTimes = it)) }
+    Toggle("Sunrise and sunset", "With a bar of the day, when the widget is high enough", s.sunTimes) { set(s.copy(sunTimes = it)) }
     Toggle("Time difference", null, s.difference) { set(s.copy(difference = it)) }
 }

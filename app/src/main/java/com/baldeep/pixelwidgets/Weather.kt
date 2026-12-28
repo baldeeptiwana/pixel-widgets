@@ -9,12 +9,22 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
+import kotlin.math.exp
 
 /** A place on the clock. With no coordinates it has a time, but no weather. */
 data class City(val name: String, val zone: String, val lat: Double?, val lon: Double?, val area: String = "")
 
-data class Reading(val code: Int, val celsius: Double, val wind: Double)
+/** The weather at one time. [high] and [low] are those of the city's whole day, [rain] is a chance in percent. */
+data class Reading(
+    val code: Int, val celsius: Double, val wind: Double, val feels: Double? = null, val humidity: Double? = null,
+    val rain: Double? = null, val high: Double? = null, val low: Double? = null,
+) {
+    /** How much more water the air could hold, in kPa (Tetens). */
+    val vpd: Double? get() = humidity?.let { 0.6108 * exp(17.27 * celsius / (celsius + 237.3)) * (1 - it / 100) }
+}
 
 /**
  * The weather from Open-Meteo, which needs no key. The only thing that leaves the phone is a city's
@@ -25,6 +35,9 @@ object Weather {
     var sample: ((City) -> Reading?)? = null
 
     private const val HOUR = 3_600_000L
+    /** The form in which weather is saved. */
+    private const val FORM = 2
+    private val ROW = listOf("weather_code", "temperature_2m", "wind_speed_10m", "apparent_temperature", "relative_humidity_2m", "precipitation_probability")
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("weather", Context.MODE_PRIVATE)
     private fun key(lat: Double, lon: Double) = String.format(Locale.US, "%.2f,%.2f", lat, lon)
 
@@ -47,20 +60,21 @@ object Weather {
             val lon = city.lon ?: return@forEach
             val now = System.currentTimeMillis()
             val old = prefs(ctx).getString(key(lat, lon), null)
-            if (old != null && now - JSONObject(old).optLong("at") in 0 until maxAge) return@forEach
+            // Weather saved by an older version of the app has no details, so it is not fresh
+            if (old != null && JSONObject(old).optInt("form") == FORM && now - JSONObject(old).optLong("at") in 0 until maxAge) return@forEach
             try {
-                val fields = "temperature_2m,weather_code,wind_speed_10m"
+                val fields = "weather_code,temperature_2m,wind_speed_10m,apparent_temperature,relative_humidity_2m"
                 val r = JSONObject(
-                    get("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=$fields&hourly=$fields&forecast_hours=24&timeformat=unixtime&timezone=GMT")
+                    get("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=$fields&hourly=$fields,precipitation_probability&past_hours=24&forecast_hours=36&timeformat=unixtime&timezone=GMT")
                 )
-                fun row(o: JSONObject) = JSONArray(listOf(o.getInt("weather_code"), o.getDouble("temperature_2m"), o.optDouble("wind_speed_10m", 0.0)))
+                val current = r.getJSONObject("current")
+                current.getInt("weather_code"); current.getDouble("temperature_2m") // without these it is no reading
                 val h = r.getJSONObject("hourly")
                 val times = h.getJSONArray("time")
                 val hours = JSONArray()
-                for (i in 0 until times.length()) {
-                    hours.put(JSONArray(listOf(h.getJSONArray("weather_code").getInt(i), h.getJSONArray("temperature_2m").getDouble(i), h.getJSONArray("wind_speed_10m").optDouble(i, 0.0))))
-                }
-                val save = JSONObject().put("at", now).put("start", times.getLong(0) * 1000).put("now", row(r.getJSONObject("current"))).put("hours", hours)
+                for (i in 0 until times.length()) hours.put(JSONArray().apply { ROW.forEach { put(h.optJSONArray(it)?.opt(i) ?: JSONObject.NULL) } })
+                val save = JSONObject().put("form", FORM).put("at", now).put("start", times.getLong(0) * 1000)
+                    .put("now", JSONArray().apply { ROW.forEach { put(current.opt(it) ?: JSONObject.NULL) } }).put("hours", hours)
                 prefs(ctx).edit().putString(key(lat, lon), save.toString()).apply()
             } catch (e: CancellationException) {
                 throw e
@@ -76,9 +90,21 @@ object Weather {
     fun at(ctx: Context, city: City, now: Long = System.currentTimeMillis()): Reading? {
         sample?.let { return it(city) }
         val o = prefs(ctx).getString(key(city.lat ?: return null, city.lon ?: return null), null)?.let(::JSONObject) ?: return null
-        val row = if (now - o.getLong("at") < 45 * 60_000) o.getJSONArray("now")
-        else o.getJSONArray("hours").optJSONArray(((now - o.getLong("start")) / HOUR).toInt()) ?: return null
-        return Reading(row.getInt(0), row.getDouble(1), row.getDouble(2))
+        val hours = o.getJSONArray("hours")
+        val start = o.getLong("start")
+        val hour = hours.optJSONArray(((now - start) / HOUR).toInt())
+        val row = (if (now - o.getLong("at") < 45 * 60_000) o.getJSONArray("now") else hour) ?: return null
+        if (row.isNull(0) || row.isNull(1)) return null
+        fun JSONArray.number(i: Int): Double? = if (isNull(i)) null else optDouble(i).takeIf { !it.isNaN() }
+        val zone = if (city.zone.isEmpty()) ZoneId.systemDefault() else ZoneId.of(city.zone)
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val day = (0 until hours.length()).filter { Instant.ofEpochMilli(start + it * HOUR).atZone(zone).toLocalDate() == today }
+            .mapNotNull { hours.getJSONArray(it).number(1) }
+        val all = if (day.size < 20) emptyList() else day + row.getDouble(1)
+        return Reading(
+            row.getInt(0), row.getDouble(1), row.number(2) ?: 0.0, row.number(3), row.number(4),
+            hour?.number(5), all.maxOrNull(), all.minOrNull(),
+        )
     }
 
     suspend fun search(text: String): List<City> = withContext(Dispatchers.IO) {

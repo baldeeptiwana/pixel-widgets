@@ -20,6 +20,14 @@ enum class Place(val label: String) {
     TOP("Top right"), BOTTOM_LEFT("Bottom left"), BOTTOM_RIGHT("Bottom right"), UNDER("Under the time"), HIDDEN("Hidden")
 }
 
+/** The colors of the sky look. */
+enum class Tone(val label: String) { WEATHER("Weather"), DARK("Dark"), LIGHT("Light"), WALLPAPER("Wallpaper") }
+
+/** One more thing about the weather. */
+enum class Detail(val label: String) {
+    NONE("None"), FEELS("Feels like"), HUMIDITY("Humidity"), WIND("Wind"), RAIN("Rain chance"), RANGE("High and low"), VPD("VPD")
+}
+
 enum class Stat(val label: String, val icon: Int) {
     DISTANCE("Distance", R.drawable.ic_distance),
     ACTIVE("Active calories", R.drawable.ic_active),
@@ -76,6 +84,8 @@ data class Style(
     val moving: Boolean = true,
     val sunTimes: Boolean = false,
     val difference: Boolean = false,
+    val tone: Tone = Tone.WEATHER,
+    val detail: Detail = Detail.NONE,
     // Fitbit
     val goal: Int = 10000,
     val miles: Boolean = true,
@@ -96,6 +106,7 @@ data class Style(
         scheme = other.scheme, customColor = other.customColor, cardOpacity = other.cardOpacity,
         pillOpacity = other.pillOpacity, ink = other.ink, corner = other.corner, font = other.font,
         weight = other.weight, shadow = other.shadow, pillColor = other.pillColor, accent = other.accent,
+        tone = other.tone,
     )
 
     fun toJson(): String = JSONObject().apply {
@@ -114,6 +125,7 @@ data class Style(
         put("weather", weather); put("fahrenheit", fahrenheit); put("tempPlace", tempPlace.name); put("tempSize", tempSize)
         put("words", words); put("drawing", drawing); put("effects", effects); put("moving", moving)
         put("sunTimes", sunTimes); put("difference", difference)
+        put("tone", tone.name); put("detail", detail.name)
         put("showTime", showTime); put("tapClock", tapClock); put("tapSteps", tapSteps); put("tapRest", tapRest)
     }.toString()
 
@@ -161,6 +173,8 @@ data class Style(
                 moving = o.optBoolean("moving", d.moving),
                 sunTimes = o.optBoolean("sunTimes", d.sunTimes),
                 difference = o.optBoolean("difference", d.difference),
+                tone = pick(o.optString("tone"), d.tone),
+                detail = pick(o.optString("detail"), d.detail),
                 name2 = o.optString("name2", d.name2),
                 zone2 = o.optString("zone2", d.zone2),
                 hours = o.optInt("hours", d.hours),
@@ -254,7 +268,7 @@ private fun isLight(c: Int) = Color.luminance(c) > 0.36f
 fun cardColor(ctx: Context, s: Style): Int {
     val night = ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     return when (s.scheme) {
-        Scheme.SKY -> Sky.over(ctx, s.city1, s.weather).colors.a
+        Scheme.SKY -> Sky.over(ctx, s.city1, s.weather).colors(ctx, s.tone).a
         Scheme.WALLPAPER -> ctx.getColor(if (night) android.R.color.system_accent1_800 else android.R.color.system_accent1_100)
         Scheme.ICE -> 0xFFCBE5ED.toInt()
         Scheme.SAND -> 0xFFF3E3C8.toInt()

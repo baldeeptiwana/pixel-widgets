@@ -28,14 +28,21 @@ object ClockViews {
         if (s.scheme == Scheme.SKY) return SkyClock(ctx, s, w, h).build()
         val root = RemoteViews(ctx.packageName, R.layout.clock_root)
         root.setImageViewBitmap(R.id.bg, card(ctx, s, w, h))
-        putTime(ctx, root, s, w, h)
+        putTime(ctx, root, s, time(ctx, s, w, h))
         root.setOnClickPendingIntent(android.R.id.background, Tap.intent(ctx, s.tapClock))
         return root
     }
 
-    /** The part that changes each minute. */
-    fun putTime(ctx: Context, root: RemoteViews, s: Style, w: Float, h: Float) {
-        root.setImageViewBitmap(R.id.time, if (s.scheme == Scheme.SKY) SkyClock(ctx, s, w, h).time() else time(ctx, s, w, h))
+    /** The part that changes each minute, alone. */
+    fun onlyTime(ctx: Context, s: Style, w: Float, h: Float): RemoteViews {
+        val sky = s.scheme == Scheme.SKY
+        val root = RemoteViews(ctx.packageName, if (sky) SkyClock.root(s, w, h) else R.layout.clock_root)
+        putTime(ctx, root, s, if (sky) SkyClock(ctx, s, w, h).time() else time(ctx, s, w, h))
+        return root
+    }
+
+    fun putTime(ctx: Context, root: RemoteViews, s: Style, picture: Bitmap) {
+        root.setImageViewBitmap(R.id.time, picture)
         val now = System.currentTimeMillis()
         val pen = if (s.hours == 24 || s.hours == 0 && DateFormat.is24HourFormat(ctx)) "HH:mm" else "h:mm a"
         val cities = if (s.layout == ClockLayout.SOLO) listOf(s.city1) else listOf(s.city1, s.city2)
@@ -157,6 +164,7 @@ object Widgets {
         val views = if (kind == Kind.CLOCK) ClockViews.build(ctx, s, w, h)
         else FitViews.build(ctx, s, Health.saved(ctx), Health.connected(ctx), w, h)
         AppWidgetManager.getInstance(ctx).updateAppWidget(id, views)
+        if (kind == Kind.CLOCK) Ticker.drawnWhole(ctx, id)
     }
 
     fun updateAll(ctx: Context) = Kind.entries.forEach { kind -> ids(ctx, kind).forEach { update(ctx, kind, it) } }

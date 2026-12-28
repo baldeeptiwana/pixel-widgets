@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.widget.RemoteViews
 
 /**
  * Draws the time anew at each full minute. The alarm does not wake the phone: while the screen is off nothing
@@ -39,10 +38,28 @@ object Ticker {
                 return@forEach Widgets.update(ctx, Kind.CLOCK, id)
             }
             val (w, h) = Widgets.size(ctx, id)
-            val views = RemoteViews(ctx.packageName, if (s.scheme == Scheme.SKY) R.layout.sky_root else R.layout.clock_root)
-            ClockViews.putTime(ctx, views, s, w, h)
-            AppWidgetManager.getInstance(ctx).partiallyUpdateAppWidget(id, views)
+            val since = prefs.getInt("n$id", 0) + 1
+            if (since > most(ctx, s, w, h)) return@forEach Widgets.update(ctx, Kind.CLOCK, id)
+            prefs.edit().putInt("n$id", since).apply()
+            AppWidgetManager.getInstance(ctx).partiallyUpdateAppWidget(id, ClockViews.onlyTime(ctx, s, w, h))
         }
+    }
+
+    fun drawnWhole(ctx: Context, id: Int) = ctx.getSharedPreferences("ticker", Context.MODE_PRIVATE).edit().putInt("n$id", 0).apply()
+
+    /** How many bytes of pictures Android lets one widget hold: one and a half screens. Above that it drops the widget. */
+    fun room(ctx: Context): Long = ctx.resources.displayMetrics.let { 6L * it.widthPixels * it.heightPixels }
+
+    /**
+     * How often the time alone may be replaced. From Android 17 on, each replaced picture still counts until the whole
+     * widget is sent anew, so the whole is sent before they take up the room.
+     */
+    fun most(ctx: Context, s: Style, w: Float, h: Float): Int {
+        val density = ctx.resources.displayMetrics.density
+        val one = (w * h * density * density * 4).toLong().coerceAtLeast(1)
+        // The time, and the card or the sky's layers
+        val whole = one + if (s.scheme == Scheme.SKY) room(ctx) * 35 / 100 else one
+        return ((room(ctx) * 8 / 10 - whole) / one).toInt().coerceIn(0, 15)
     }
 }
 
