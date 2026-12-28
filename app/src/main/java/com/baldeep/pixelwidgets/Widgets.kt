@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.text.format.DateFormat
@@ -53,6 +54,19 @@ object ClockViews {
             }
         }
 
+        /** Digits without the empty room that a font keeps above and below them, so that they can be larger. */
+        fun digits(format: String, zone: String, size: Float, color: Int): RemoteViews {
+            val f = face(ctx, s, s.weight)
+            return piece(format, zone, size, color, s.weight).apply {
+                setViewPadding(R.id.tc, 0, px(ctx, EDGE - f.above * size), 0, px(ctx, EDGE - f.below * size))
+            }
+        }
+
+        fun digitSize(sample: String, roomW: Float, roomH: Float): Float {
+            val f = face(ctx, s, s.weight)
+            return min(roomW * 0.97f / f.paint.measureText(sample) * 100f, (roomH - 2 * EDGE) / f.digit).coerceAtLeast(8f) * s.scale / 100f
+        }
+
         fun caption(name: String): String {
             val parts = mutableListOf<String>()
             if (s.showNames && name.isNotBlank()) parts += "'" + name.replace("'", "''") + "'"
@@ -67,9 +81,9 @@ object ClockViews {
             col.removeAllViews(R.id.col)
             val cap = caption(name)
             val capSize = if (cap.isEmpty()) 0f else fit(ctx, s, "$name · Wed 28 · PM", min(s.weight, 1), (roomH * 0.17f * share).coerceIn(11f, 18f), roomW, 99f)
-            if (cap.isNotEmpty()) col.addView(R.id.col, piece(cap, zone, capSize, pal.soft, min(s.weight, 1)))
-            val size = fit(ctx, s, if (is24) "00:00" else "10:00", s.weight, 400f, roomW, (roomH - capSize * 1.3f) * share) * s.scale / 100f
-            col.addView(R.id.col, piece(time, zone, size, pal.ink, s.weight))
+            if (cap.isNotEmpty()) col.addView(R.id.col, piece(cap, zone, capSize, if (s.shadow) alpha(pal.ink, 0.94f) else pal.soft, min(s.weight, 1)))
+            val size = digitSize(if (is24) "00:00" else "10:00", roomW, (roomH - capSize * 1.35f) * share)
+            col.addView(R.id.col, digits(time, zone, size, pal.ink))
             return col
         }
 
@@ -89,9 +103,9 @@ object ClockViews {
                 val col = RemoteViews(ctx.packageName, R.layout.col_start)
                 col.removeAllViews(R.id.col)
                 val side = if (inW > 180f) inW * 0.45f else 0f
-                val size = fit(ctx, s, "00", s.weight, 400f, inW - side - 8f, inH / 2) * s.scale / 100f
-                col.addView(R.id.col, piece(if (is24) "HH" else "hh", s.zone1, size, pal.ink, s.weight))
-                col.addView(R.id.col, piece("mm", s.zone1, size, pal.soft, s.weight))
+                val size = digitSize("00", inW - side - 8f, inH / 2)
+                col.addView(R.id.col, digits(if (is24) "HH" else "hh", s.zone1, size, pal.ink))
+                col.addView(R.id.col, digits("mm", s.zone1, size, pal.soft))
                 root.addView(R.id.row, col)
                 if (side > 0) root.addView(R.id.row, column(R.layout.col_side, s.name2, s.zone2, side, inH, 0.5f))
             }
@@ -106,13 +120,26 @@ object ClockViews {
 
     private fun px(ctx: Context, dp: Float) = (dp * ctx.resources.displayMetrics.density).roundToInt()
 
-    /** The largest size, up to [size], at which [sample] fits the room. */
-    private fun fit(ctx: Context, s: Style, sample: String, weight: Int, size: Float, w: Float, h: Float): Float {
+    /** Room round the digits for their shadow, in dp. */
+    private const val EDGE = 3f
+
+    /** For a text size of 1: the height of a digit, and the font's empty room above and below it. */
+    private class Face(val paint: Paint, val digit: Float, val above: Float, val below: Float)
+
+    private fun face(ctx: Context, s: Style, weight: Int): Face {
         val p = Paint().apply {
             typeface = ctx.resources.getFont(s.font.fonts[weight])
             fontFeatureSettings = "tnum"
             textSize = 100f
         }
+        val box = Rect().also { p.getTextBounds("0123456789", 0, 10, it) }
+        val m = p.fontMetrics
+        return Face(p, box.height() / 100f, (box.top - m.ascent) / 100f, (m.descent - box.bottom) / 100f)
+    }
+
+    /** The largest size, up to [size], at which [sample] fits the room. */
+    private fun fit(ctx: Context, s: Style, sample: String, weight: Int, size: Float, w: Float, h: Float): Float {
+        val p = face(ctx, s, weight).paint
         val m = p.fontMetrics
         return min(size, min(w * 0.97f / p.measureText(sample) * 100f, h / (m.descent - m.ascent) * 100f)).coerceAtLeast(8f)
     }

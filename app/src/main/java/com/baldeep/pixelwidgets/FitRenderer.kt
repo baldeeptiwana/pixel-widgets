@@ -66,7 +66,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         val shown = if (high) small.take(4) else small.take(if (w < 300f) 1 else 2)
         val cols = if (high && shown.size > 1) 2 else if (high) 1 else shown.size
         val rows = if (high) (shown.size + 1) / 2 else 1
-        val stepsW = inner.width() * if (cols == 1) 0.62f else 0.44f
+        val stepsW = inner.width() * if (cols == 1) 0.62f else 0.5f
         steps(RectF(inner.left, inner.top, inner.left + stepsW, inner.bottom))
         val right = RectF(inner.left + stepsW + gap, inner.top, inner.right, inner.bottom)
         val cell = cells(right, cols, rows, gap)
@@ -96,18 +96,18 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         pill(r, pal.pill)
         val h = r.height()
         val icon = min(h * 0.46f, 26f) * k
-        val pad = min(h * 0.28f, 18f)
+        val pad = min(h * 0.22f, 16f)
         icon(R.drawable.ic_steps, r.left + pad, r.centerY() - icon / 2, icon, pal.ink)
-        val x = r.left + pad + icon + pad * 0.7f
+        val x = r.left + pad + icon + pad * 0.6f
         val room = r.right - pad - x
         val steps = data?.steps
         val main = steps?.let { NumberFormat.getIntegerInstance().format(it) } ?: "–"
         val goal = " / " + short(s.goal.toDouble())
-        val big = fit(main, bold, min(h * 0.4f, 30f) * k, room)
+        val big = fit(main, bold, min(h * 0.35f, 30f) * k, room)
         val mainW = width(main, bold, big)
         val goalSize = max(big * 0.55f, 11f)
         val goalFits = mainW + width(goal, body, goalSize) <= room
-        val dotsH = min(5f, h * 0.08f)
+        val dotsH = min(min(5f, h * 0.08f), room / 16f)
         val block = big * 0.72f + 8f + dotsH
         val base = r.centerY() - block / 2 + big * 0.72f
         text(main, x, base, big, pal.ink, bold, room)
@@ -115,7 +115,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         // Ten dots: each is a tenth of the goal
         val part = (steps ?: 0L).toFloat() / s.goal
         val n = 10
-        val gap = dotsH * 0.9f
+        val gap = dotsH * 0.6f
         val dw = min((room - gap * (n - 1)) / n, dotsH * 2.4f)
         for (i in 0 until n) {
             val left = x + i * (dw + gap)
