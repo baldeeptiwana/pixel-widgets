@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
 
 /** Draws the Fitbit widget. All sizes are in dp. The settings preview and the Home screen use this same drawing. */
 class FitRenderer(private val ctx: Context, private val s: Style, private val data: FitData?, private val connected: Boolean) {
-    private val pal = palette(ctx, s)
+    private val pal = fitPalette(ctx, s)
     private val density = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     // Linear, as the canvas is scaled: else each letter's place is rounded to a whole dp
@@ -104,7 +104,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         val h = r.height()
         val icon = min(h * 0.46f, 26f) * k
         val pad = min(h * 0.22f, 16f)
-        icon(R.drawable.ic_steps, r.left + pad, r.centerY() - icon / 2, icon, pal.ink)
+        icon(R.drawable.ic_steps, r.left + pad, r.centerY() - icon / 2, icon, pal.accent)
         val x = r.left + pad + icon + pad * 0.6f
         val room = r.right - pad - x
         val steps = data?.steps
@@ -121,9 +121,9 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         val timeSize = if (time == null) 0f else 10.5f * k
         val block = big * 0.72f + 8f + dotsH + if (time == null) 0f else 6f + timeSize * 0.75f
         val base = r.centerY() - block / 2 + big * 0.72f
-        text(main, x, base, big, pal.ink, bold, room)
-        if (goalFits) text(goal, x + mainW, base, goalSize, pal.soft, body, room)
-        if (time != null) text(time, x, base + 8f + dotsH + 6f + timeSize * 0.75f, timeSize, pal.soft, body, room)
+        text(main, x, base, big, pal.onPill, bold, room)
+        if (goalFits) text(goal, x + mainW, base, goalSize, pal.onPillSoft, body, room)
+        if (time != null) text(time, x, base + 8f + dotsH + 6f + timeSize * 0.75f, timeSize, pal.onPillSoft, body, room)
         // Ten dots: each is a tenth of the goal
         val part = (steps ?: 0L).toFloat() / s.goal
         val n = 10
@@ -138,7 +138,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
             if (share > 0f) {
                 c.save()
                 c.clipRect(dot.left, dot.top, dot.left + dw * share, dot.bottom)
-                fill.color = pal.ink
+                fill.color = pal.accent
                 c.drawRoundRect(dot, dotsH / 2, dotsH / 2, fill)
                 c.restore()
             }
@@ -177,8 +177,8 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         val size = fit(value, body, min(r.height() * 0.44f, 17f) * k, room)
         val total = icon + gap + width(value, body, size)
         val x = r.centerX() - total / 2
-        icon(res, x, r.centerY() - icon / 2, icon, pal.ink)
-        text(value, x + icon + gap, r.centerY() + size * 0.355f, size, pal.ink, body, room)
+        icon(res, x, r.centerY() - icon / 2, icon, pal.accent)
+        text(value, x + icon + gap, r.centerY() + size * 0.355f, size, pal.onPill, body, room)
     }
 
     private fun week(r: RectF) {
@@ -189,7 +189,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         days.forEachIndexed { i, v ->
             val left = r.left + i * (w + gap)
             val h = max(w, r.height() * v / top)
-            fill.color = if (i == 6) pal.ink else alpha(pal.ink, 0.38f)
+            fill.color = if (i == 6) pal.bars else alpha(pal.bars, 0.38f)
             c.drawRoundRect(RectF(left, r.bottom - h, left + w, r.bottom), w / 2, w / 2, shaded(false))
         }
     }

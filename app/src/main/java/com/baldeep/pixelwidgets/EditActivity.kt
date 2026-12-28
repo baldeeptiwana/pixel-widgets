@@ -228,6 +228,11 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
         if (custom) ColorDialog(s.customColor, { custom = false }) { set(s.copy(scheme = Scheme.CUSTOM, customColor = it)); custom = false }
     }
     Slide("Card opacity", s.cardOpacity, 0..100, { if (it == 0) "Invisible" else "$it%" }) { set(s.copy(cardOpacity = it)) }
+    if (kind == Kind.FIT) {
+        // A color of its own at a low opacity would hardly show
+        ColorChoice("Pill color", s.pillColor) { set(s.copy(pillColor = it, pillOpacity = if (it == AUTO) 45 else if (s.pillColor == AUTO) 100 else s.pillOpacity)) }
+        ColorChoice("Icons, dots and bars", s.accent) { set(s.copy(accent = it)) }
+    }
     if (kind == Kind.FIT) Slide("Pill opacity", s.pillOpacity, 0..100, { if (it == 0) "Invisible" else "$it%" }) { set(s.copy(pillOpacity = it)) }
     Slide("Roundness", s.corner, 0..48, { "$it" }) { set(s.copy(corner = it)) }
     Group("Text color") {
@@ -428,6 +433,23 @@ private fun Swatch(name: String, color: Color, on: Boolean, pick: () -> Unit) {
         )
         Text(name, style = MaterialTheme.typography.labelMedium)
     }
+}
+
+/** Chosen by the look, taken from the wallpaper, or picked. */
+@Composable
+private fun ColorChoice(title: String, value: Int, set: (Int) -> Unit) {
+    var custom by remember { mutableStateOf(false) }
+    Group(title) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(value == AUTO, { set(AUTO) }, { Text("Automatic") })
+            FilterChip(value == FROM_WALLPAPER, { set(FROM_WALLPAPER) }, { Text("Wallpaper") })
+            val own = value != AUTO && value != FROM_WALLPAPER
+            FilterChip(own, { custom = true }, { Text("Custom") }, leadingIcon = if (!own) null else {
+                { Box(Modifier.size(18.dp).clip(CircleShape).background(Color(value)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)) }
+            })
+        }
+    }
+    if (custom) ColorDialog(if (value == AUTO || value == FROM_WALLPAPER) 0xFFCFC88A.toInt() else value, { custom = false }) { set(it); custom = false }
 }
 
 @Composable

@@ -23,7 +23,7 @@ class PicturesTest {
 
     @Test
     fun styleSurvivesSaving() {
-        val s = Style.clock.copy(name2 = "Patiala's \"home\"", stats = listOf(Stat.FLOORS), goal = 7500, font = WidgetFont.ANTON, tapClock = "com.example.app", showTime = false)
+        val s = Style.clock.copy(name2 = "Patiala's \"home\"", stats = listOf(Stat.FLOORS), goal = 7500, font = WidgetFont.ANTON, pillColor = FROM_WALLPAPER, accent = 0xFFCFC88A.toInt(), tapClock = "com.example.app", showTime = false)
         assertEquals(s, Style.fromJson(s.toJson(), Style()))
         assertEquals(day, FitData.fromJson(day.toJson()))
         assertEquals(emptyList<Stat>(), Style.fromJson(Style(stats = emptyList()).toJson(), Style()).stats)
@@ -39,10 +39,11 @@ class PicturesTest {
 
     @Test
     fun aLookLeavesTheRestAlone() {
-        val from = Style.fit.copy(font = WidgetFont.BEBAS, scheme = Scheme.ROSE, goal = 1234)
+        val from = Style.fit.copy(font = WidgetFont.BEBAS, scheme = Scheme.ROSE, accent = 0xFF112233.toInt(), goal = 1234)
         val to = Style.clock.withLook(from)
         assertEquals(WidgetFont.BEBAS, to.font)
         assertEquals(Scheme.ROSE, to.scheme)
+        assertEquals(from.accent, to.accent)
         assertEquals(Style.clock.goal, to.goal)
         assertEquals(Style.clock.name2, to.name2)
     }
@@ -60,6 +61,25 @@ class PicturesTest {
             WidgetPreview(Kind.FIT, Style.fit.copy(showHeart = false), null, 170f, 92f, 2)
         } } }
     }
+
+    private fun colors(name: String) = captureRoboImage("build/pictures/$name.png") {
+        val olive = Style.fit.copy(scheme = Scheme.CUSTOM, customColor = 0xFF353004.toInt())
+        AppTheme { Surface { Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            WidgetPreview(Kind.FIT, presets(Kind.FIT)[4].apply(Style.fit), day, 374f, 96f, 1)
+            WidgetPreview(Kind.FIT, presets(Kind.FIT)[4].apply(Style.fit), day, 374f, 195f, 1)
+            WidgetPreview(Kind.FIT, Style.fit.copy(accent = FROM_WALLPAPER, pillColor = FROM_WALLPAPER, pillOpacity = 100), day, 374f, 96f, 1)
+            WidgetPreview(Kind.FIT, olive.copy(pillColor = 0xFF5B5524.toInt(), pillOpacity = 100, accent = 0xFFF5CF23.toInt()), day, 374f, 195f, 1)
+            WidgetPreview(Kind.FIT, olive.copy(pillColor = 0xFFCFC88A.toInt(), pillOpacity = 100), day, 374f, 195f, 1)
+            WidgetPreview(Kind.FIT, Style.fit.copy(cardOpacity = 0, pillColor = 0xFF000000.toInt(), pillOpacity = 100, accent = 0xFFF5EEDC.toInt()), day, 374f, 96f, 1)
+        } } }
+    }
+
+    @Test
+    fun colorsByDay() = colors("fit-colors-day")
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun colorsByNight() = colors("fit-colors-night")
 
     @Test
     fun clock() = captureRoboImage("build/pictures/clock.png") {

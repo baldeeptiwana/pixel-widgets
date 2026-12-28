@@ -29,6 +29,10 @@ enum class Stat(val label: String, val icon: Int) {
     RESTING("Resting heart rate", R.drawable.ic_resting),
 }
 
+/** In place of a color: chosen by the look, or taken from the wallpaper. Neither is a color that can be picked, as both are see-through. */
+const val AUTO = 0
+const val FROM_WALLPAPER = 1
+
 /** Everything a person can set on one widget. */
 data class Style(
     val scheme: Scheme = Scheme.ICE,
@@ -37,6 +41,10 @@ data class Style(
     val pillOpacity: Int = 45,
     /** 0: chosen by the card's color. */
     val ink: Int = 0,
+    /** The Fitbit widget's pills: [AUTO], [FROM_WALLPAPER] or a color. */
+    val pillColor: Int = AUTO,
+    /** The Fitbit widget's icons, dots and bars: [AUTO], [FROM_WALLPAPER] or a color. */
+    val accent: Int = AUTO,
     val corner: Int = 26,
     val font: WidgetFont = WidgetFont.GOOGLE,
     /** 0 light, 1 medium, 2 bold */
@@ -87,13 +95,14 @@ data class Style(
     fun withLook(other: Style) = copy(
         scheme = other.scheme, customColor = other.customColor, cardOpacity = other.cardOpacity,
         pillOpacity = other.pillOpacity, ink = other.ink, corner = other.corner, font = other.font,
-        weight = other.weight, shadow = other.shadow,
+        weight = other.weight, shadow = other.shadow, pillColor = other.pillColor, accent = other.accent,
     )
 
     fun toJson(): String = JSONObject().apply {
         put("version", 2)
         put("scheme", scheme.name); put("customColor", customColor)
         put("cardOpacity", cardOpacity); put("pillOpacity", pillOpacity)
+        put("pillColor", pillColor); put("accent", accent)
         put("ink", ink); put("corner", corner); put("font", font.name); put("weight", weight)
         put("shadow", shadow); put("scale", scale); put("layout", layout.name)
         put("name1", name1); put("zone1", zone1); put("name2", name2); put("zone2", zone2)
@@ -128,6 +137,8 @@ data class Style(
                 cardOpacity = o.optInt("cardOpacity", d.cardOpacity),
                 pillOpacity = o.optInt("pillOpacity", d.pillOpacity),
                 ink = o.optInt("ink", d.ink),
+                pillColor = o.optInt("pillColor", d.pillColor),
+                accent = o.optInt("accent", d.accent),
                 corner = o.optInt("corner", d.corner),
                 font = pick(o.optString("font"), d.font),
                 weight = o.optInt("weight", d.weight).coerceIn(0, 2),
@@ -175,17 +186,20 @@ data class Style(
 
 data class Preset(val label: String, val apply: (Style) -> Style)
 
+/** Without pill and accent colors of its own. */
+private fun Style.plain() = copy(pillColor = AUTO, accent = AUTO)
+
 fun presets(kind: Kind): List<Preset> = listOf(
     Preset("Day and night") { it.withSky() },
-    Preset("Invisible") { it.copy(cardOpacity = 0, pillOpacity = if (kind == Kind.FIT) 0 else it.pillOpacity, ink = Color.WHITE, shadow = true) },
-    Preset("Ice cards") { it.copy(scheme = Scheme.ICE, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false, corner = 26) },
-    Preset("Glass") { it.copy(scheme = Scheme.WHITE, cardOpacity = 22, pillOpacity = 45, ink = Color.WHITE, shadow = true, corner = 28) },
-    Preset("Wallpaper") { it.copy(scheme = Scheme.WALLPAPER, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false) },
-    Preset("Night") { it.copy(scheme = Scheme.NIGHT, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false) },
+    Preset("Invisible") { it.copy(cardOpacity = 0, pillOpacity = if (kind == Kind.FIT) 0 else it.pillOpacity, ink = Color.WHITE, shadow = true).plain() },
+    Preset("Ice cards") { it.copy(scheme = Scheme.ICE, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false, corner = 26).plain() },
+    Preset("Glass") { it.copy(scheme = Scheme.WHITE, cardOpacity = 22, pillOpacity = 45, ink = Color.WHITE, shadow = true, corner = 28).plain() },
+    Preset("Wallpaper") { it.copy(scheme = Scheme.WALLPAPER, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false).plain() },
+    Preset("Night") { it.copy(scheme = Scheme.NIGHT, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false).plain() },
 )
 
 /** The sky look: yellow by day, black by night, and the color of the weather. */
-fun Style.withSky() = copy(scheme = Scheme.SKY, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false)
+fun Style.withSky() = copy(scheme = Scheme.SKY, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false).plain()
 
 /** Saved styles: one for each placed widget, and one per kind that a new widget starts with. */
 object Styles {
@@ -230,7 +244,7 @@ object Looks {
 }
 
 /** The colors that a style comes to, right now, on this phone. */
-class Palette(val card: Int, val pill: Int, val strongPill: Int, val ink: Int, val soft: Int, val faint: Int)
+class Palette(val card: Int, val ink: Int, val soft: Int)
 
 fun alpha(color: Int, a: Float): Int =
     Color.argb((a * 255).toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
@@ -253,21 +267,73 @@ fun cardColor(ctx: Context, s: Style): Int {
     }
 }
 
+private const val DARK_INK = 0xFF10262E.toInt()
+private const val LIGHT_INK = 0xFFF2F6F8.toInt()
+
 fun palette(ctx: Context, s: Style): Palette {
     val base = cardColor(ctx, s)
     val ink = when {
         s.ink != 0 -> s.ink
         s.cardOpacity < 35 -> Color.WHITE
-        isLight(base) -> 0xFF10262E.toInt()
-        else -> 0xFFF2F6F8.toInt()
+        isLight(base) -> DARK_INK
+        else -> LIGHT_INK
     }
+    return Palette(card = alpha(base, s.cardOpacity / 100f), ink = ink, soft = alpha(ink, 0.72f))
+}
+
+/** The Fitbit widget's colors. What lies on a pill has colors of its own, as a pill can be of any color. */
+class FitPalette(
+    val card: Int, val ink: Int, val soft: Int, val bars: Int,
+    val pill: Int, val strongPill: Int, val onPill: Int, val onPillSoft: Int, val faint: Int, val accent: Int,
+)
+
+/** [a] with the share [t] of [b] mixed in. */
+private fun mix(a: Int, b: Int, t: Float) = Color.rgb(
+    (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
+    (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+    (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt(),
+)
+
+fun fitPalette(ctx: Context, s: Style): FitPalette {
+    val base = cardColor(ctx, s)
+    val clear = s.cardOpacity < 35
+    val themed = s.scheme == Scheme.WALLPAPER
+    val lightCard = !clear && isLight(base)
+    /** The automatic text color on a light or dark ground: on the wallpaper look, a tint of the wallpaper's color. */
+    fun inkOn(light: Boolean) = when {
+        s.ink != 0 -> s.ink
+        themed -> ctx.getColor(if (light) android.R.color.system_accent1_900 else android.R.color.system_accent1_50)
+        light -> DARK_INK
+        else -> LIGHT_INK
+    }
+    val ink = if (s.ink == 0 && clear && !themed) Color.WHITE else inkOn(lightCard)
+
     val p = s.pillOpacity / 100f
-    return Palette(
+    val own = when (s.pillColor) {
+        AUTO -> null
+        FROM_WALLPAPER -> ctx.getColor(if (lightCard) android.R.color.system_accent1_200 else android.R.color.system_accent1_700)
+        else -> s.pillColor
+    }
+    // The ground that a pill's text really lies on. A see-through pill on a see-through card is mostly wallpaper.
+    val lightPill = if (own == null || clear && p < 0.5f) lightCard else Color.luminance(if (clear) own else mix(base, own, p)) > 0.2f
+    val onPill = if (own == null || clear && p < 0.5f) ink else inkOn(lightPill)
+
+    fun accentOn(light: Boolean, auto: Int) = when {
+        s.accent == FROM_WALLPAPER || s.accent == AUTO && themed ->
+            ctx.getColor(if (light) android.R.color.system_accent1_600 else android.R.color.system_accent1_200)
+        s.accent == AUTO -> auto
+        else -> s.accent
+    }
+    return FitPalette(
         card = alpha(base, s.cardOpacity / 100f),
-        pill = alpha(ink, 0.26f * p),
-        strongPill = alpha(ink, 0.50f * p),
         ink = ink,
         soft = alpha(ink, 0.72f),
-        faint = alpha(ink, 0.24f),
+        bars = accentOn(lightCard, ink),
+        pill = if (own == null) alpha(ink, 0.26f * p) else alpha(own, p),
+        strongPill = if (own == null) alpha(ink, 0.50f * p) else alpha(mix(own, onPill, 0.16f), p),
+        onPill = onPill,
+        onPillSoft = alpha(onPill, 0.72f),
+        faint = alpha(onPill, 0.24f),
+        accent = accentOn(lightPill, onPill),
     )
 }
