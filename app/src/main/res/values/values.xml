@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pixel Widgets</string>
+    <string name="clock_name">Big clock</string>
+    <string name="clock_desc">Two time zones, big and see-through</string>
+    <string name="fit_name">Fitbit today</string>
+    <string name="fit_desc">Steps, heart rate, distance and calories</string>
+    <color name="launcher_bg">#14303A</color>
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

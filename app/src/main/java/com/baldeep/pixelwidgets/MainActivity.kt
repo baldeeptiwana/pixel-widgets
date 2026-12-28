@@ -1,0 +1,200 @@
+package com.baldeep.pixelwidgets
+
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { AppTheme { Surface(Modifier.fillMaxSize()) { Home() } } }
+    }
+}
+
+fun openEditor(ctx: Context, kind: Kind, id: Int) {
+    ctx.startActivity(
+        Intent(ctx, EditActivity::class.java)
+            .putExtra("kind", kind.name)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+    )
+}
+
+fun addToHome(ctx: Context, kind: Kind) {
+    val m = AppWidgetManager.getInstance(ctx)
+    if (!m.isRequestPinAppWidgetSupported || !m.requestPinAppWidget(ComponentName(ctx, Widgets.provider(kind)), null, null)) {
+        Toast.makeText(ctx, "Touch and hold the Home screen, then tap Widgets", Toast.LENGTH_LONG).show()
+    }
+}
+
+@Composable
+private fun Home() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var granted by remember { mutableStateOf<Set<String>?>(null) }
+    var visit by remember { mutableIntStateOf(0) }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        visit++
+        scope.launch {
+            granted = Health.granted(ctx)
+            Widgets.refresh(ctx)
+            visit++
+        }
+    }
+    val ask = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
+        scope.launch {
+            granted = Health.granted(ctx)
+            Widgets.refresh(ctx)
+            visit++
+        }
+    }
+    val placed = remember(visit) { Kind.entries.flatMap { k -> Widgets.ids(ctx, k).map { k to it } } }
+    val data = remember(visit) { Health.saved(ctx) }
+    HomeContent(
+        granted = granted,
+        data = data,
+        placed = placed,
+        onConnect = {
+            if (granted?.isNotEmpty() == true) {
+                ctx.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
+            } else ask.launch(Health.permissions)
+        },
+        onAsk = { ask.launch(Health.permissions) },
+    )
+}
+
+@Composable
+fun HomeContent(
+    granted: Set<String>?,
+    data: FitData?,
+    placed: List<Pair<Kind, Int>>,
+    onConnect: () -> Unit,
+    onAsk: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Pixel Widgets", style = MaterialTheme.typography.headlineLarge)
+        HealthCard(granted, data, onConnect, onAsk)
+        Text("Make a new widget", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+        KindCard("Big clock", Kind.CLOCK, data)
+        KindCard("Fitbit today", Kind.FIT, data)
+        if (placed.isNotEmpty()) {
+            Text("On your Home screen", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+            placed.forEach { (kind, id) ->
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).clickable { openEditor(ctx, kind, id) },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val (w, h) = remember(id) { Widgets.size(ctx, id) }
+                    WidgetPreview(kind, Styles.load(ctx, kind, id), data, w, h)
+                    Text("Tap to change it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                }
+            }
+        }
+        Text(
+            "Your health numbers stay on this phone. The app has no internet access. It reads steps, distance, floors, " +
+                "calories and heart rate only to show them on the widget.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun HealthCard(granted: Set<String>?, data: FitData?, onConnect: () -> Unit, onAsk: () -> Unit) {
+    if (granted == null) return
+    val missing = Health.permissions - granted
+    Card(
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (missing.isEmpty()) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primaryContainer
+        ),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when {
+                granted.isEmpty() -> {
+                    Text("Connect your Fitbit", style = MaterialTheme.typography.titleMedium)
+                    Text("1. In Google Health, open the settings and turn on Health Connect sync.\n2. Then allow this app to read it.", style = MaterialTheme.typography.bodyMedium)
+                    Button(onClick = onAsk) { Text("Allow access") }
+                }
+                missing.isNotEmpty() -> {
+                    Text("Some access is off", style = MaterialTheme.typography.titleMedium)
+                    Text("Background access keeps the numbers fresh while this app is closed.", style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onAsk) { Text("Allow the rest") }
+                        FilledTonalButton(onClick = onConnect) { Text("Open Health Connect") }
+                    }
+                }
+                else -> {
+                    Text("Health Connect is on", style = MaterialTheme.typography.titleMedium)
+                    val steps = data?.steps
+                    Text(
+                        if (steps == null || steps == 0L) "No steps yet today. If your Fitbit shows some, turn on Health Connect sync in Google Health."
+                        else "%,d steps read today. Numbers refresh every 15 minutes or so, or when you tap the widget.".format(steps),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KindCard(title: String, kind: Kind, data: FitData?) {
+    val ctx = LocalContext.current
+    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            WidgetPreview(kind, Styles.load(ctx, kind, 0), data ?: FitData.sample, 330f, if (kind == Kind.CLOCK) 96f else 92f)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { addToHome(ctx, kind) }) { Text("Add to Home screen") }
+                FilledTonalButton(onClick = { openEditor(ctx, kind, 0) }) { Text("Customize") }
+            }
+        }
+    }
+}

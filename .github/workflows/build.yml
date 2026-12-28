@@ -1,0 +1,78 @@
+name: Build the app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 */3 * *" # keeps the signing key in the cache
+
+permissions:
+  contents: write
+
+concurrency: build
+
+env:
+  KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'pixel-widgets' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the signing key
+        id: key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/signing/widgets.keystore
+          key: signing-key-v1
+      # Updates install over the old app only if every build has the same key. It is made once and never committed.
+      - name: Make the signing key (first build only)
+        if: steps.key.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/signing
+          keytool -genkeypair -keystore ~/signing/widgets.keystore -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" \
+            -alias widgets -keyalg RSA -keysize 2048 -validity 20000 -dname "CN=Pixel Widgets"
+      - name: Keep the signing key
+        if: steps.key.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/signing/widgets.keystore
+          key: signing-key-v1
+      - uses: actions/checkout@v4
+        if: github.event_name != 'schedule'
+      - uses: actions/setup-java@v4
+        if: github.event_name != 'schedule'
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+        if: github.event_name != 'schedule'
+        with: { gradle-version: 8.14.3 }
+      - name: Build
+        if: github.event_name != 'schedule'
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          export KEYSTORE_FILE="$HOME/signing/widgets.keystore"
+          set -o pipefail
+          gradle --console=plain assembleRelease 2>&1 | tee build.log
+          cp app/build/outputs/apk/release/app-release.apk pixel-widgets.apk
+      - name: Draw the widgets for review
+        if: github.event_name != 'schedule'
+        id: pictures
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          gradle --console=plain testDebugUnitTest 2>&1 | tee pictures.log
+      - name: Publish
+        if: github.event_name != 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd app/build && zip -qr ../../pictures.zip pictures) || true
+          files=(pixel-widgets.apk); [ -f pictures.zip ] && files+=(pictures.zip)
+          gh release create "v1.${{ github.run_number }}" "${files[@]}" --target "$GITHUB_SHA" --latest \
+            --title "Pixel Widgets 1.${{ github.run_number }}" --notes "Download pixel-widgets.apk on the phone and open it."
+      - name: Say what went wrong
+        if: failure() || steps.pictures.outcome == 'failure'
+        run: |
+          for f in build.log pictures.log; do [ -f $f ] || continue
+            grep -E '^e: |error:|FAILED|Exception|What went wrong|AAPT' -A2 $f | head -40 | while read -r l; do echo "::error::$l"; done; done
