@@ -8,6 +8,8 @@ import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.FloorsClimbedRecord
 import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.RestingHeartRateRecord
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
@@ -17,10 +19,12 @@ import androidx.health.connect.client.time.TimeRangeFilter
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.Period
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /** What the Fitbit widget shows. A null value was not in Health Connect. */
@@ -34,6 +38,10 @@ data class FitData(
     val bpm: Long? = null,
     /** Steps on the last 7 days, today last. */
     val week: List<Long> = emptyList(),
+    val sleepMinutes: Long? = null,
+    val resting: Long? = null,
+    /** When the newest heart reading was taken, which tells how old the Fitbit's last sync is. Else when the numbers were read. */
+    val asOf: Long? = null,
 ) {
     fun toJson(): String = JSONObject().apply {
         put("day", day.toString())
@@ -43,11 +51,14 @@ data class FitData(
         totalKcal?.let { put("total", it) }
         floors?.let { put("floors", it) }
         bpm?.let { put("bpm", it) }
+        sleepMinutes?.let { put("sleep", it) }
+        resting?.let { put("resting", it) }
+        asOf?.let { put("asOf", it) }
         put("week", JSONArray(week))
     }.toString()
 
     companion object {
-        val sample = FitData(LocalDate.now(), 6482, 4720.0, 412.0, 1876.0, 9.0, 72, listOf(5200, 8100, 10400, 3900, 7600, 11200, 6482))
+        val sample = FitData(LocalDate.now(), 6482, 4720.0, 412.0, 1876.0, 9.0, 72, listOf(5200, 8100, 10400, 3900, 7600, 11200, 6482), 437, 58, LocalDate.now().atTime(16, 5).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
 
         fun fromJson(text: String): FitData? = try {
             val o = JSONObject(text)
@@ -56,6 +67,7 @@ data class FitData(
             FitData(
                 LocalDate.parse(o.getString("day")), num("steps")?.toLong(), num("meters"), num("active"),
                 num("total"), num("floors"), num("bpm")?.toLong(), List(w.length()) { w.getLong(it) },
+                num("sleep")?.toLong(), num("resting")?.toLong(), if (o.has("asOf")) o.getLong("asOf") else null,
             )
         } catch (e: org.json.JSONException) {
             null
@@ -73,6 +85,8 @@ object Health {
         HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
         HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
         HealthPermission.getReadPermission(HeartRateRecord::class),
+        HealthPermission.getReadPermission(RestingHeartRateRecord::class),
+        HealthPermission.getReadPermission(SleepSessionRecord::class),
         HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND,
     )
 
@@ -111,6 +125,15 @@ object Health {
         }
     }
 
+    private val awake = setOf(
+        SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED, SleepSessionRecord.STAGE_TYPE_OUT_OF_BED,
+    )
+
+    private fun minutesAsleep(s: SleepSessionRecord): Long {
+        val out = s.stages.filter { it.stage in awake }.sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
+        return Duration.between(s.startTime, s.endTime).toMinutes() - out
+    }
+
     private suspend fun read(client: HealthConnectClient, ok: Set<String>): FitData {
         val today = LocalDate.now()
         val start = today.atStartOfDay()
@@ -131,7 +154,7 @@ object Health {
             )
         ).associate { it.startTime.toLocalDate() to (it.result[StepsRecord.COUNT_TOTAL] ?: 0L) }
 
-        val bpm = if (HealthPermission.getReadPermission(HeartRateRecord::class) in ok) {
+        val beat = if (HealthPermission.getReadPermission(HeartRateRecord::class) in ok) {
             client.readRecords(
                 ReadRecordsRequest(
                     HeartRateRecord::class,
@@ -139,7 +162,26 @@ object Health {
                     ascendingOrder = false,
                     pageSize = 1,
                 )
-            ).records.firstOrNull()?.samples?.maxByOrNull { it.time }?.beatsPerMinute
+            ).records.firstOrNull()?.samples?.maxByOrNull { it.time }
+        } else null
+
+        val resting = if (HealthPermission.getReadPermission(RestingHeartRateRecord::class) in ok) {
+            client.readRecords(
+                ReadRecordsRequest(
+                    RestingHeartRateRecord::class,
+                    TimeRangeFilter.between(start.minusDays(1), now),
+                    ascendingOrder = false,
+                    pageSize = 1,
+                )
+            ).records.firstOrNull()?.beatsPerMinute
+        } else null
+
+        // Last night: the longest sleep that ended today
+        val sleep = if (HealthPermission.getReadPermission(SleepSessionRecord::class) in ok) {
+            client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, TimeRangeFilter.between(start.minusHours(12), now)))
+                .records
+                .filter { it.endTime.atZone(ZoneId.systemDefault()).toLocalDate() == today }
+                .maxOfOrNull(::minutesAsleep)
         } else null
 
         return FitData(
@@ -149,7 +191,10 @@ object Health {
             activeKcal = sum[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories,
             totalKcal = sum[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories,
             floors = sum[FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL],
-            bpm = bpm,
+            bpm = beat?.beatsPerMinute,
+            sleepMinutes = sleep,
+            resting = resting,
+            asOf = (beat?.time ?: Instant.now()).toEpochMilli(),
             week = (6L downTo 0L).map { days[today.minusDays(it)] ?: 0L },
         )
     }

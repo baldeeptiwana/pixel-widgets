@@ -1,6 +1,5 @@
 package com.baldeep.pixelwidgets
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.BroadcastReceiver
@@ -12,7 +11,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Bundle
-import android.provider.AlarmClock
 import android.text.format.DateFormat
 import android.util.TypedValue
 import android.widget.RemoteViews
@@ -110,11 +108,7 @@ object ClockViews {
                 if (side > 0) root.addView(R.id.row, column(R.layout.col_side, s.name2, s.zone2, side, inH, 0.5f))
             }
         }
-        val alarms = Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        root.setOnClickPendingIntent(
-            android.R.id.background,
-            PendingIntent.getActivity(ctx, 1, alarms, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
-        )
+        root.setOnClickPendingIntent(android.R.id.background, Tap.intent(ctx, s.tapClock))
         return root
     }
 
@@ -156,16 +150,13 @@ object ClockViews {
 
 object FitViews {
     fun build(ctx: Context, s: Style, data: FitData?, connected: Boolean, w: Float, h: Float): RemoteViews {
-        val root = RemoteViews(ctx.packageName, R.layout.fit_root)
+        val root = RemoteViews(ctx.packageName, if (h >= FitRenderer.TALL) R.layout.fit_root_tall else R.layout.fit_root)
         root.setImageViewBitmap(R.id.img, FitRenderer(ctx, s, data, connected).draw(w, h))
         root.setContentDescription(R.id.img, if (connected) FitRenderer.describe(s, data) else "Connect Health Connect")
-        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val app = PendingIntent.getActivity(ctx, 2, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
-        val refresh = PendingIntent.getBroadcast(ctx, 3, Intent(ctx, RefreshReceiver::class.java), flags)
-        val health = ctx.packageManager.getLaunchIntentForPackage(Health.GOOGLE_HEALTH)
-            ?.let { PendingIntent.getActivity(ctx, 4, it, flags) } ?: app
-        root.setOnClickPendingIntent(R.id.tap_refresh, if (connected) refresh else app)
-        root.setOnClickPendingIntent(R.id.tap_open, if (connected) health else app)
+        root.setOnClickPendingIntent(R.id.tap_steps, Tap.intent(ctx, if (connected) s.tapSteps else Tap.SETTINGS))
+        val rest = Tap.intent(ctx, if (connected) s.tapRest else Tap.SETTINGS)
+        root.setOnClickPendingIntent(R.id.tap_rest, rest)
+        if (h >= FitRenderer.TALL) root.setOnClickPendingIntent(R.id.tap_rest2, rest)
         return root
     }
 }

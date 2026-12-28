@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -48,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -65,6 +67,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -174,6 +178,7 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
     Group("Start from") {
         Chips(presets(kind), { it.label }, { it.apply(s) == s }) { set(it.apply(s)) }
     }
+    SavedLooks(s, set)
     Group("Card color") {
         val ctx = LocalContext.current
         var custom by remember { mutableStateOf(false) }
@@ -220,19 +225,116 @@ private fun Clocks(s: Style, set: (Style) -> Unit) {
     Group("Hours") { Chips(listOf(0, 12, 24), { if (it == 0) "Like the phone" else "$it-hour" }, { s.hours == it }) { set(s.copy(hours = it)) } }
     Toggle("City names", null, s.showNames) { set(s.copy(showNames = it)) }
     Toggle("Day and date", null, s.showDate) { set(s.copy(showDate = it)) }
+    TapRow("A tap opens", s.tapClock, listOf(Tap.ALARMS, Tap.SETTINGS)) { set(s.copy(tapClock = it)) }
 }
 
 @Composable
 private fun Numbers(s: Style, set: (Style) -> Unit) {
     Slide("Daily step goal", s.goal / 500, 2..60, { "%,d".format(it * 500) }) { set(s.copy(goal = it * 500)) }
     Group("Show") {
+        Text("One row high, the widget fits heart rate and the first three that are on. Make it two rows high for more.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Stat.entries.forEach { st ->
             Toggle(st.label, null, st in s.stats) { on -> set(s.copy(stats = Stat.entries.filter { if (it == st) on else it in s.stats })) }
         }
         Toggle("Heart rate", "The last reading that your Fitbit synced", s.showHeart) { set(s.copy(showHeart = it)) }
         Toggle("Last 7 days", "Bars, when the widget is two rows high", s.showWeek) { set(s.copy(showWeek = it)) }
+        Toggle("Time of the last reading", "Tells how old your Fitbit's last sync is", s.showTime) { set(s.copy(showTime = it)) }
     }
     Group("Distance in") { Chips(listOf(true, false), { if (it) "Miles" else "Kilometers" }, { s.miles == it }) { set(s.copy(miles = it)) } }
+    val taps = listOf(Tap.REFRESH, Tap.HEALTH, Tap.SETTINGS)
+    TapRow("A tap on the steps", s.tapSteps, taps) { set(s.copy(tapSteps = it)) }
+    TapRow("A tap on the rest", s.tapRest, taps) { set(s.copy(tapRest = it)) }
+}
+
+@Composable
+private fun SavedLooks(s: Style, set: (Style) -> Unit) {
+    val ctx = LocalContext.current
+    var looks by remember { mutableStateOf(Looks.all(ctx)) }
+    var naming by remember { mutableStateOf(false) }
+    var everywhere by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    val current = looks.firstOrNull { s.withLook(it.second) == s }?.first
+    Group("My looks") {
+        if (looks.isEmpty()) Text("Save the colors, font and shape that you like, then use them on any widget.", style = MaterialTheme.typography.bodyMedium)
+        else Chips(looks, { it.first }, { it.first == current }) { set(s.withLook(it.second)) }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (current == null) FilledTonalButton(onClick = { naming = true }) { Text("Save this look") }
+            else TextButton(onClick = { deleting = current }) { Text("Delete $current") }
+            TextButton(onClick = { everywhere = true }) { Text("Use on all widgets") }
+        }
+    }
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        val taken = looks.any { it.first == name.trim() }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            confirmButton = {
+                Button(enabled = name.isNotBlank(), onClick = {
+                    Looks.save(ctx, name.trim(), s)
+                    looks = Looks.all(ctx)
+                    naming = false
+                }) { Text(if (taken) "Replace" else "Save") }
+            },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+            title = { Text("Name this look") },
+            text = { OutlinedTextField(name, { name = it.take(20) }, label = { Text("Name") }, singleLine = true) },
+        )
+    }
+    deleting?.let { name ->
+        Sure("Delete $name?", "Widgets that use it keep how they look.", "Delete", { deleting = null }) {
+            Looks.delete(ctx, name)
+            looks = Looks.all(ctx)
+        }
+    }
+    if (everywhere) Sure(
+        "Use this look on all widgets?", "It replaces the colors, font and shape of every widget. What each one shows stays.", "Use on all", { everywhere = false },
+    ) { Looks.useEverywhere(ctx, s) }
+}
+
+@Composable
+private fun Sure(title: String, note: String, yes: String, close: () -> Unit, act: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = close,
+        confirmButton = { Button(onClick = { act(); close() }) { Text(yes) } },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+        title = { Text(title) },
+        text = { Text(note) },
+    )
+}
+
+@Composable
+private fun TapRow(title: String, tap: String, own: List<String>, set: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var picking by remember { mutableStateOf(false) }
+    Group(title) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            own.forEach { FilterChip(tap == it, { set(it) }, { Text(Tap.label(ctx, it)) }) }
+            FilterChip(tap !in own, { picking = true }, { Text(if (tap in own) "Another app" else Tap.label(ctx, tap)) })
+        }
+    }
+    if (picking) AppDialog({ picking = false }) { set(it); picking = false }
+}
+
+@Composable
+private fun AppDialog(close: () -> Unit, pick: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var find by remember { mutableStateOf("") }
+    val apps by produceState(emptyList<Pair<String, String>>()) { value = withContext(Dispatchers.IO) { Tap.apps(ctx) } }
+    AlertDialog(
+        onDismissRequest = close,
+        confirmButton = { TextButton(onClick = close) { Text("Cancel") } },
+        title = { Text("Open an app") },
+        text = {
+            Column {
+                OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), label = { Text("App name") }, singleLine = true)
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(apps.filter { it.first.contains(find.trim(), ignoreCase = true) }) { (name, pkg) ->
+                        Text(name, Modifier.fillMaxWidth().clickable { pick(pkg) }.padding(vertical = 14.dp), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+    )
 }
 
 // --- The controls

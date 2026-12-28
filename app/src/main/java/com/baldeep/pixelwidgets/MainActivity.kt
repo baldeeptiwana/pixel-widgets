@@ -138,7 +138,7 @@ fun HomeContent(
         }
         Text(
             "Your health numbers stay on this phone. The app has no internet access. It reads steps, distance, floors, " +
-                "calories and heart rate only to show them on the widget.",
+                "calories, heart rate and sleep only to show them on the widget.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -164,7 +164,7 @@ private fun HealthCard(granted: Set<String>?, data: FitData?, onConnect: () -> U
                 }
                 missing.isNotEmpty() -> {
                     Text("Some access is off", style = MaterialTheme.typography.titleMedium)
-                    Text("Background access keeps the numbers fresh while this app is closed.", style = MaterialTheme.typography.bodyMedium)
+                    Text("Sleep and resting heart rate are new and need your OK. Background access keeps the numbers fresh while this app is closed.", style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = onAsk) { Text("Allow the rest") }
                         FilledTonalButton(onClick = onConnect) { Text("Open Health Connect") }

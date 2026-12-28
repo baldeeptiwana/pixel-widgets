@@ -1,0 +1,49 @@
+package com.baldeep.pixelwidgets
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.AlarmClock
+
+/** What a tap on a widget can do. */
+object Tap {
+    const val ALARMS = "alarms"
+    const val REFRESH = "refresh"
+    const val HEALTH = "health"
+    const val SETTINGS = "settings"
+
+    fun label(ctx: Context, tap: String): String = when (tap) {
+        ALARMS -> "Alarms"
+        REFRESH -> "Refresh the numbers"
+        HEALTH -> "Google Health"
+        SETTINGS -> "Pixel Widgets settings"
+        else -> try {
+            val pm = ctx.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(tap, 0)).toString()
+        } catch (e: PackageManager.NameNotFoundException) {
+            "App not installed"
+        }
+    }
+
+    /** Name and package of every app that can be opened. */
+    fun apps(ctx: Context): List<Pair<String, String>> {
+        val pm = ctx.packageManager
+        return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+            .distinctBy { it.second }
+            .sortedBy { it.first.lowercase() }
+    }
+
+    fun intent(ctx: Context, tap: String): PendingIntent {
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        if (tap == REFRESH) return PendingIntent.getBroadcast(ctx, 3, Intent(ctx, RefreshReceiver::class.java), flags)
+        val open = when (tap) {
+            ALARMS -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
+            SETTINGS -> null
+            HEALTH -> ctx.packageManager.getLaunchIntentForPackage(Health.GOOGLE_HEALTH)
+            else -> ctx.packageManager.getLaunchIntentForPackage(tap)
+        } ?: Intent(ctx, MainActivity::class.java)
+        return PendingIntent.getActivity(ctx, 2, open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+    }
+}

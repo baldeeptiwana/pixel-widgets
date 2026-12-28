@@ -21,6 +21,8 @@ enum class Stat(val label: String, val icon: Int) {
     ACTIVE("Active calories", R.drawable.ic_active),
     TOTAL("Total calories", R.drawable.ic_total),
     FLOORS("Floors", R.drawable.ic_floors),
+    SLEEP("Sleep last night", R.drawable.ic_sleep),
+    RESTING("Resting heart rate", R.drawable.ic_resting),
 }
 
 /** Everything a person can set on one widget. */
@@ -53,7 +55,19 @@ data class Style(
     val stats: List<Stat> = listOf(Stat.DISTANCE, Stat.ACTIVE, Stat.TOTAL),
     val showHeart: Boolean = true,
     val showWeek: Boolean = true,
+    val showTime: Boolean = true,
+    /** What a tap does: one of [Tap]'s words, or the package name of an app. */
+    val tapClock: String = Tap.ALARMS,
+    val tapSteps: String = Tap.REFRESH,
+    val tapRest: String = Tap.HEALTH,
 ) {
+    /** This style with the colors, font and shape of [other]. What it shows stays. */
+    fun withLook(other: Style) = copy(
+        scheme = other.scheme, customColor = other.customColor, cardOpacity = other.cardOpacity,
+        pillOpacity = other.pillOpacity, ink = other.ink, corner = other.corner, font = other.font,
+        weight = other.weight, shadow = other.shadow,
+    )
+
     fun toJson(): String = JSONObject().apply {
         put("scheme", scheme.name); put("customColor", customColor)
         put("cardOpacity", cardOpacity); put("pillOpacity", pillOpacity)
@@ -63,6 +77,7 @@ data class Style(
         put("hours", hours); put("showNames", showNames); put("showDate", showDate)
         put("goal", goal); put("miles", miles); put("stats", stats.joinToString(",") { it.name })
         put("showHeart", showHeart); put("showWeek", showWeek)
+        put("showTime", showTime); put("tapClock", tapClock); put("tapSteps", tapSteps); put("tapRest", tapRest)
     }.toString()
 
     companion object {
@@ -101,6 +116,10 @@ data class Style(
                     .mapNotNull { n -> Stat.entries.firstOrNull { it.name == n } } else d.stats,
                 showHeart = o.optBoolean("showHeart", d.showHeart),
                 showWeek = o.optBoolean("showWeek", d.showWeek),
+                showTime = o.optBoolean("showTime", d.showTime),
+                tapClock = o.optString("tapClock", d.tapClock),
+                tapSteps = o.optString("tapSteps", d.tapSteps),
+                tapRest = o.optString("tapRest", d.tapRest),
             )
         } catch (e: org.json.JSONException) {
             d
@@ -138,6 +157,26 @@ object Styles {
 
     fun forget(ctx: Context, ids: IntArray) =
         prefs(ctx).edit().apply { ids.forEach { remove("w$it") } }.apply()
+}
+
+/** Looks that the person saved by name. They fit both kinds of widget. */
+object Looks {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("looks", Context.MODE_PRIVATE)
+
+    fun all(ctx: Context): List<Pair<String, Style>> =
+        prefs(ctx).all.mapNotNull { (n, v) -> (v as? String)?.let { n to Style.fromJson(it, Style()) } }.sortedBy { it.first.lowercase() }
+
+    fun save(ctx: Context, name: String, style: Style) = prefs(ctx).edit().putString(name, style.toJson()).apply()
+
+    fun delete(ctx: Context, name: String) = prefs(ctx).edit().remove(name).apply()
+
+    /** Gives every placed widget, and each new one, the look of [style]. */
+    fun useEverywhere(ctx: Context, style: Style) {
+        Kind.entries.forEach { kind ->
+            (Widgets.ids(ctx, kind).toList() + 0).forEach { id -> Styles.save(ctx, kind, id, Styles.load(ctx, kind, id).withLook(style)) }
+        }
+        Widgets.updateAll(ctx)
+    }
 }
 
 /** The colors that a style comes to, right now, on this phone. */

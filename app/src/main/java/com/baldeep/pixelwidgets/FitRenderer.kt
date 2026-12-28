@@ -6,7 +6,9 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.text.format.DateFormat
 import java.text.NumberFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -29,7 +31,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         c.scale(density, density)
         when {
             !connected -> note(RectF(0f, 0f, w, h), "Tap to connect Health Connect")
-            h >= 132f -> twoCards(w, h)
+            h >= TALL -> twoCards(w, h)
             else -> oneCard(w, h)
         }
         return bmp
@@ -39,19 +41,23 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
 
     private fun twoCards(w: Float, h: Float) {
         val gap = 8f
-        val top = if (s.stats.isEmpty()) h else (h - gap) * 0.6f
+        val top = if (s.stats.isEmpty()) h else (h - gap) * if (s.stats.size > 4) 0.54f else 0.6f
         val a = RectF(0f, 0f, w, top)
         card(a)
         val pad = 14f
         val titleSize = min(15f, top * 0.15f) * k
         text("Steps today", pad + 2f, pad + titleSize * 0.85f, titleSize, pal.ink, body, w - 2 * pad)
+        asOf()?.let {
+            val size = titleSize * 0.8f
+            text(it, w - pad - 2f - width(it, body, size), pad + titleSize * 0.85f, size, pal.soft, body, w / 2)
+        }
         val row = RectF(pad, pad + titleSize * 1.35f + 4f, w - pad, top - pad)
         stepsRow(row, 8f)
         if (s.stats.isEmpty()) return
         val b = RectF(0f, top + gap, w, h)
         card(b)
         val inner = RectF(b.left + pad, b.top + 10f, b.right - pad, b.bottom - 10f)
-        cells(inner, s.stats.size, 1, 8f).forEachIndexed { i, r -> stat(r, s.stats[i]) }
+        cells(inner, if (s.stats.size > 4) 3 else s.stats.size, if (s.stats.size > 4) 2 else 1, if (s.stats.size > 4) 6f else 8f).take(s.stats.size).forEachIndexed { i, r -> stat(r, s.stats[i]) }
     }
 
     private fun oneCard(w: Float, h: Float) {
@@ -61,13 +67,13 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         card(all)
         val inner = RectF(pad, pad, w - pad, h - pad)
         val small: List<Stat?> = (if (s.showHeart) listOf<Stat?>(null) else emptyList()) + s.stats
-        if (small.isEmpty() || w < 200f) return steps(inner)
+        if (small.isEmpty() || w < 200f) return steps(inner, if (inner.height() >= 62f) asOf() else null)
         val high = inner.height() >= 62f
         val shown = if (high) small.take(4) else small.take(if (w < 300f) 1 else 2)
         val cols = if (high && shown.size > 1) 2 else if (high) 1 else shown.size
         val rows = if (high) (shown.size + 1) / 2 else 1
         val stepsW = inner.width() * if (cols == 1) 0.62f else 0.5f
-        steps(RectF(inner.left, inner.top, inner.left + stepsW, inner.bottom))
+        steps(RectF(inner.left, inner.top, inner.left + stepsW, inner.bottom), if (high) asOf() else null)
         val right = RectF(inner.left + stepsW + gap, inner.top, inner.right, inner.bottom)
         val cell = cells(right, cols, rows, gap)
         shown.forEachIndexed { i, st ->
@@ -92,7 +98,7 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         steps(RectF(r.left, r.top, right, r.bottom))
     }
 
-    private fun steps(r: RectF) {
+    private fun steps(r: RectF, time: String? = null) {
         pill(r, pal.pill)
         val h = r.height()
         val icon = min(h * 0.46f, 26f) * k
@@ -111,10 +117,12 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         val goalSize = max(big * 0.5f, 10f)
         val goalFits = mainW + width(goal, body, goalSize) <= room
         val dotsH = min(min(5f, h * 0.08f), room / 16f)
-        val block = big * 0.72f + 8f + dotsH
+        val timeSize = if (time == null) 0f else 10.5f * k
+        val block = big * 0.72f + 8f + dotsH + if (time == null) 0f else 6f + timeSize * 0.75f
         val base = r.centerY() - block / 2 + big * 0.72f
         text(main, x, base, big, pal.ink, bold, room)
         if (goalFits) text(goal, x + mainW, base, goalSize, pal.soft, body, room)
+        if (time != null) text(time, x, base + 8f + dotsH + 6f + timeSize * 0.75f, timeSize, pal.soft, body, room)
         // Ten dots: each is a tenth of the goal
         val part = (steps ?: 0L).toFloat() / s.goal
         val n = 10
@@ -136,6 +144,10 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         }
     }
 
+    /** The time of the newest reading. A time, not "5 min ago", which would be wrong until the next refresh. */
+    private fun asOf(): String? =
+        data?.asOf?.takeIf { s.showTime }?.let { "at " + DateFormat.getTimeFormat(ctx).format(Date(it)) }
+
     private fun heart(r: RectF) {
         pill(r, pal.strongPill)
         iconAndText(r, R.drawable.ic_heart, data?.bpm?.toString() ?: "–")
@@ -150,6 +162,8 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
             }
             Stat.ACTIVE -> data?.activeKcal?.let { NumberFormat.getIntegerInstance().format(it.roundToInt()) }
             Stat.TOTAL -> data?.totalKcal?.let { NumberFormat.getIntegerInstance().format(it.roundToInt()) }
+            Stat.SLEEP -> data?.sleepMinutes?.let { "${it / 60}h ${it % 60}m" }
+            Stat.RESTING -> data?.resting?.toString()
             Stat.FLOORS -> data?.floors?.let { it.roundToInt().toString() }
         } ?: "–"
         iconAndText(r, st.icon, value)
@@ -249,6 +263,9 @@ class FitRenderer(private val ctx: Context, private val s: Style, private val da
         if (v >= 1000) (if (v % 1000 == 0.0) "%.0fk" else "%.1fk").format(Locale.getDefault(), v / 1000) else v.roundToInt().toString()
 
     companion object {
+        /** From this height, in dp, the widget has two cards. */
+        const val TALL = 132f
+
         fun describe(s: Style, d: FitData?): String {
             if (d == null) return "Steps today: no data yet"
             val parts = mutableListOf("${d.steps ?: 0} of ${s.goal} steps today")
