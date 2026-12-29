@@ -36,10 +36,13 @@ data class Backup(
     val looks: List<Pair<String, Style>>, val setups: List<Pair<Kind, Setup>>,
     /** Null in a backup from before there was a network speed. */
     val speed: SpeedStyle? = null,
+    /** Null in a backup from before there was a cursor. */
+    val cursor: CursorStyle? = null,
 ) {
     fun toJson(): String = JSONObject().apply {
         put("app", APP); put("form", 1); put("time", time); put("phone", phone); put("mode", mode.name)
         speed?.let { put("speed", it.toJson()) }
+        cursor?.let { put("cursor", it.toJson()) }
         put("widgets", JSONArray(widgets.map { it.toJson() }))
         put("starts", JSONArray(starts.map { it.toJson() }))
         put("looks", JSONArray(looks.map { (n, s) -> JSONObject().put("name", n).put("style", JSONObject(s.toJson())) }))
@@ -50,6 +53,7 @@ data class Backup(
     fun restore(ctx: Context): Int {
         AppColors.choose(ctx, mode)
         speed?.let { SpeedStyle.save(ctx, it.copy(on = SpeedStyle.load(ctx).on)) }
+        cursor?.let { CursorStyle.save(ctx, it.copy(on = CursorStyle.load(ctx).on)) }
         starts.forEach { Styles.save(ctx, it.kind, 0, it.style) }
         looks.forEach { (n, s) -> Looks.save(ctx, n, s) }
         setups.forEach { (k, s) -> Setups.save(ctx, k, s.name!!, s.style, s.time) }
@@ -76,6 +80,7 @@ data class Backup(
             Looks.all(ctx),
             Kind.entries.flatMap { k -> Setups.all(ctx, k).filter { it.name != null }.map { k to it } },
             SpeedStyle.load(ctx).copy(on = false),
+            CursorStyle.load(ctx).copy(on = false),
         )
 
         /** Null if the text is not a backup of this app. */
@@ -91,6 +96,7 @@ data class Backup(
                     kind to Setup("", s.getString("name"), s.getLong("time"), Style.fromJson(s.getJSONObject("style").toString(), Style.default(kind)).withoutApps())
                 },
                 o.optJSONObject("speed")?.let(SpeedStyle::fromJson),
+                o.optJSONObject("cursor")?.let(CursorStyle::fromJson),
             )
         } catch (e: JSONException) {
             null

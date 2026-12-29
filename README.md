@@ -17,7 +17,7 @@
   <a href="CHANGELOG.md">Version history</a>
 </p>
 
-Pixel Widgets is an Android app with three Home screen widgets and a network speed display for the status bar. It is made for Pixel phones, and you can change the colors, font and shape of each widget to match your Home screen.
+Pixel Widgets is an Android app with three Home screen widgets and a network speed display for the status bar and a cursor for one-handed use. It is made for Pixel phones, and you can change the colors, font and shape of each widget to match your Home screen.
 
 ## Widgets
 
@@ -56,6 +56,16 @@ Your apps in a folder of any size, down to one slim column, that you can scroll 
 
 A small number in the status bar that shows how fast your internet is right now: download, upload, their total, or whichever is higher. It is off until you turn it on, and it pauses while the screen is off.
 
+### One-handed cursor
+
+Swipe in from a handle at the edge of the screen, and a cursor appears that reaches every corner.
+
+- Slide the circle under your thumb to move the cursor, and tap the circle to tap where it points
+- Hold for a long press, or hold and then slide to drag
+- Tap at the very top to open your notifications
+
+It is off until you turn it on, and it needs Android's Accessibility permission.
+
 ## The app
 
 | All widgets | On Home screen | Customize | Settings |
@@ -85,6 +95,7 @@ For the Fitbit widget, Google Health has to share its data with Health Connect. 
 - **No account, no ads, no tracking.**
 - **The app goes online for two things.** It asks [Open-Meteo](https://open-meteo.com) for the weather and for city names, sending only a city's coordinates or the letters you type. It asks GitHub whether there is a new version.
 - **Network speed** reads the phone's own counters and sends nothing.
+- **One-handed cursor** may only make touches. It doesn't ask to read your screen.
 
 ## Build it yourself
 

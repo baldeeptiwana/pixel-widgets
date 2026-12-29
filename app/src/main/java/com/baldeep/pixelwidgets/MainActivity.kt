@@ -185,4 +185,4 @@ private fun Main(wanted: Page?, onOpened: () -> Unit) {
 
 /** What All widgets offers beside the widgets themselves. */
 @Composable
-private fun extras(): List<Extra> = listOf(speedExtra())
+private fun extras(): List<Extra> = listOf(speedExtra(), cursorExtra())

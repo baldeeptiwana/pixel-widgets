@@ -111,6 +111,17 @@
         <receiver android:name=".RefreshReceiver" android:exported="false" />
         <receiver android:name=".UpdateReceiver" android:exported="false" />
 
+        <activity android:name=".CursorActivity" android:exported="true" />
+        <!-- Android starts it only after the person allows it under Accessibility -->
+        <service
+            android:name=".CursorService"
+            android:exported="true"
+            android:label="@string/cursor_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/cursor_service" />
+        </service>
+
         <activity android:name=".SpeedActivity" android:exported="false" />
         <service android:name=".SpeedService" android:exported="false" android:foregroundServiceType="specialUse">
             <property

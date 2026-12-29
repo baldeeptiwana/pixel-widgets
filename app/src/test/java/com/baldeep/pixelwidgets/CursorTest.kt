@@ -1,0 +1,332 @@
+package com.baldeep.pixelwidgets
+
+import android.accessibilityservice.AccessibilityService
+import android.app.Application
+import android.content.ComponentName
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.WindowManager.LayoutParams
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.Surface
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowWindowManagerImpl
+import java.time.Duration
+
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w411dp-h923dp-night-420dpi")
+class CursorTest {
+    private val ctx get() = ApplicationProvider.getApplicationContext<Application>()
+
+    @Before
+    fun host() = shadowOf(ctx.packageManager).addActivityIfNotPresent(ComponentName(ctx, ComponentActivity::class.java)).let { }
+
+    // --- The hand, on a screen of 400 by 900 with one pixel to a dp
+
+    private fun hand(s: CursorStyle = CursorStyle()) = CursorHand(s, 400f, 900f, 1f, 30f)
+
+    /** Swipes in slowly and lifts, which leaves a circle at 320, 500 and a cursor at 250, 350. */
+    private fun called(s: CursorStyle = CursorStyle()) = hand(s).apply {
+        handleDown(395f, 500f, 0)
+        handleMove(320f, 500f, 250)
+        assertNull(handleUp(320f, 500f, 300))
+        assertTrue(shown)
+        assertEquals(Spot(320f, 500f), circle)
+        assertEquals(Spot(250f, 350f), cursor)
+    }
+
+    @Test
+    fun aQuickFlickIsBackAndASlowSwipeCallsTheCursor() {
+        val h = hand()
+        h.handleDown(395f, 500f, 0)
+        h.handleMove(320f, 505f, 60)
+        assertFalse(h.shown)
+        assertEquals(Deed.Back, h.handleUp(300f, 505f, 90))
+        assertFalse(h.shown)
+        assertNull(h.wake)
+        called()
+    }
+
+    @Test
+    fun aThumbThatWaitsAfterItsSwipeCallsItToo() {
+        val h = hand()
+        h.handleDown(395f, 500f, 0)
+        h.handleMove(340f, 500f, 60)
+        assertFalse(h.time(100))
+        assertTrue(h.time(CursorHand.CALL))
+        assertTrue(h.shown)
+        // The same swipe goes on to steer
+        h.handleMove(330f, 500f, 260)
+        assertEquals(Spot(270f - 26f, 350f), h.cursor)
+    }
+
+    @Test
+    fun withoutTheFlickItComesAtOnce() {
+        val h = hand(CursorStyle(flick = false))
+        h.handleDown(395f, 500f, 0)
+        h.handleMove(360f, 500f, 30)
+        assertTrue(h.shown)
+        assertNull(h.handleUp(360f, 500f, 40))
+    }
+
+    @Test
+    fun theHandleLetsATapThroughAndIgnoresTheWrongWay() {
+        val h = hand()
+        h.handleDown(395f, 500f, 0)
+        assertEquals(Deed.Through(Spot(395f, 500f)), h.handleUp(396f, 502f, 50))
+        h.handleDown(395f, 500f, 0)
+        assertNull(h.handleUp(395f, 560f, 90))
+        val left = hand(CursorStyle(edge = CursorEdge.LEFT))
+        left.handleDown(5f, 500f, 0)
+        assertEquals(Deed.Back, left.handleUp(80f, 500f, 90))
+    }
+
+    @Test
+    fun theCursorGoesFartherAndReachesEveryCorner() {
+        val h = called(CursorStyle(pace = 30))
+        h.circleDown(320f, 500f, 1000)
+        h.circleMove(310f, 500f)
+        assertEquals("what it takes to tell a slide moves nothing", Spot(250f, 350f), h.cursor)
+        h.circleMove(300f, 490f)
+        assertEquals(Spot(220f, 320f), h.cursor)
+        h.circleMove(200f, 300f)
+        assertEquals(Spot(0f, 0f), h.cursor)
+        h.circleMove(399f, 700f)
+        assertEquals(Spot(399f, 899f), h.cursor)
+        assertNull("a slide taps nothing", h.circleUp(1200))
+        assertTrue(h.shown)
+    }
+
+    @Test
+    fun aTapIsWhereTheCursorPointsAndAtTheTopItOpensNotifications() {
+        val h = called()
+        h.circleDown(330f, 510f, 1000)
+        h.circleMove(333f, 512f)
+        assertEquals(Deed.Tap(Spot(250f, 350f)), h.circleUp(1100))
+        h.circleDown(320f, 500f, 2000)
+        h.circleMove(320f, 480f)
+        h.circleMove(320f, 300f)
+        h.circleUp(2200)
+        h.circleDown(320f, 320f, 2300)
+        assertEquals(Deed.Notifications, h.circleUp(2350))
+    }
+
+    @Test
+    fun aHoldIsALongPressOrADrag() {
+        val h = called()
+        h.circleDown(320f, 500f, 1000)
+        assertTrue(h.time(1000 + CursorHand.HOLD))
+        assertTrue(h.held)
+        assertEquals(Deed.Hold(Spot(250f, 350f)), h.circleUp(1600))
+
+        h.circleDown(320f, 500f, 2000)
+        h.time(2450)
+        h.circleMove(311f, 500f)
+        h.circleMove(301f, 500f)
+        h.circleMove(301f, 510f)
+        assertEquals(Deed.Drag(listOf(Spot(250f, 350f), Spot(224f, 350f), Spot(224f, 376f)), 550), h.circleUp(3000))
+        assertTrue("the path is gone", h.path.isEmpty())
+    }
+
+    @Test
+    fun itGoesAwayByItselfButNotUnderTheThumb() {
+        val h = called()
+        assertEquals(4300L, h.wake)
+        h.circleDown(320f, 500f, 4000)
+        h.circleMove(300f, 500f)
+        assertNull(h.wake)
+        h.circleUp(20_000)
+        assertFalse(h.time(23_000))
+        assertTrue(h.time(24_000))
+        assertFalse(h.shown)
+    }
+
+    @Test
+    fun aPathMeetsTheCircleAlsoBetweenItsPoints() {
+        val c = Spot(100f, 100f)
+        assertTrue(meets(listOf(Spot(120f, 90f)), c, 52f))
+        assertFalse(meets(listOf(Spot(160f, 90f)), c, 52f))
+        assertTrue(meets(listOf(Spot(0f, 100f), Spot(400f, 100f)), c, 52f))
+        assertFalse(meets(listOf(Spot(0f, 200f), Spot(400f, 200f)), c, 52f))
+    }
+
+    @Test
+    fun theHandleStaysWithinWhatAndroidGives() = listOf(300f, 411f, 923f, 1400f).forEach { assertTrue(CursorService.handleHeight(it) <= 200f) }
+
+    // --- The service, with Android's windows
+
+    private fun service(s: CursorStyle = CursorStyle(on = true)): ServiceController<CursorService> {
+        CursorStyle.save(ctx, s)
+        return Robolectric.buildService(CursorService::class.java).create().also {
+            AccessibilityService::class.java.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(it.get())
+        }
+    }
+
+    private fun windows(s: CursorService) = Shadow.extract<ShadowWindowManagerImpl>(s.getSystemService(WindowManager::class.java)).views
+    private inline fun <reified T : View> one(s: CursorService) = windows(s).filterIsInstance<T>().singleOrNull()
+    private val dp get() = ctx.resources.displayMetrics.density
+
+    private fun View.send(action: Int, x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis()
+        val e = MotionEvent.obtain(now, now, action, x * dp, y * dp, 0)
+        dispatchTouchEvent(e)
+        e.recycle()
+    }
+    private fun later(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    private fun call(s: CursorService) = one<HandleView>(s)!!.apply {
+        send(MotionEvent.ACTION_DOWN, 405f, 480f)
+        send(MotionEvent.ACTION_MOVE, 340f, 480f)
+        later(250)
+        send(MotionEvent.ACTION_UP, 340f, 480f)
+    }
+
+    @Test
+    fun theHandleShowsOnlyWhileItIsOn() {
+        val c = service(CursorStyle())
+        assertEquals(0, windows(c.get()).size)
+        CursorStyle.save(ctx, CursorStyle(on = true))
+        later(10)
+        val p = one<HandleView>(c.get())!!.layoutParams as LayoutParams
+        assertEquals(LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, p.type)
+        assertTrue(p.flags and LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+        assertEquals(411f, (p.x + p.width) / dp, 1f)
+        CursorStyle.save(ctx, CursorStyle(on = true, edge = CursorEdge.LEFT))
+        later(10)
+        assertEquals(0, (one<HandleView>(c.get())!!.layoutParams as LayoutParams).x)
+        CursorStyle.save(ctx, CursorStyle())
+        later(10)
+        assertEquals(0, windows(c.get()).size)
+        c.get().onUnbind(null)
+        assertFalse(CursorService.allowed(ctx))
+    }
+
+    @Test
+    fun aTapReachesTheScreenAndTheCursorStays() {
+        val s = service().get()
+        call(s)
+        assertTrue("only shows things", (one<CursorView>(s)!!.layoutParams as LayoutParams).flags and LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+        val pad = one<PadView>(s)!!
+        val p = pad.layoutParams as LayoutParams
+        assertEquals(340f, (p.x + p.width / 2f) / dp, 1f)
+        pad.send(MotionEvent.ACTION_DOWN, 340f, 480f)
+        pad.send(MotionEvent.ACTION_UP, 340f, 480f)
+        // Android tells the circle's window of our own tap, too
+        pad.send(MotionEvent.ACTION_OUTSIDE, 0f, 0f)
+        val sent = shadowOf(s).gesturesDispatched
+        assertEquals(1, sent.size)
+        assertEquals(40L, sent[0].description().getStroke(0).duration)
+        sent[0].callback().onCompleted(sent[0].description())
+        assertTrue(one<PadView>(s) != null)
+        later(200)
+        pad.send(MotionEvent.ACTION_OUTSIDE, 0f, 0f)
+        later(10)
+        assertNull(one<PadView>(s))
+        assertNull(one<CursorView>(s))
+        s.onUnbind(null)
+    }
+
+    @Test
+    fun aDragIsAPressAWayAndAStop() {
+        val s = service().get()
+        call(s)
+        val pad = one<PadView>(s)!!
+        pad.send(MotionEvent.ACTION_DOWN, 340f, 480f)
+        later(500)
+        listOf(325f, 310f, 290f).forEach { pad.send(MotionEvent.ACTION_MOVE, it, 480f) }
+        assertEquals("nothing while the thumb is down", 0, shadowOf(s).gesturesDispatched.size)
+        pad.send(MotionEvent.ACTION_UP, 290f, 480f)
+        for (i in 0..2) {
+            val g = shadowOf(s).gesturesDispatched
+            assertEquals(i + 1, g.size)
+            assertEquals(i < 2, g[i].description().getStroke(0).willContinue())
+            g[i].callback().onCompleted(g[i].description())
+        }
+        assertEquals(3, shadowOf(s).gesturesDispatched.size)
+        s.onUnbind(null)
+    }
+
+    /** With the cursor over the circle, the tap must fall through it. */
+    @Test
+    fun aTapUnderTheCircleGoesThroughIt() {
+        val s = service().get()
+        call(s)
+        val pad = one<PadView>(s)!!
+        pad.send(MotionEvent.ACTION_DOWN, 340f, 480f)
+        pad.send(MotionEvent.ACTION_MOVE, 340f, 490f)
+        pad.send(MotionEvent.ACTION_MOVE, 366f, 570f)
+        pad.send(MotionEvent.ACTION_UP, 366f, 570f)
+        pad.send(MotionEvent.ACTION_DOWN, 366f, 570f)
+        pad.send(MotionEvent.ACTION_UP, 366f, 570f)
+        fun through() = (pad.layoutParams as LayoutParams).flags and LayoutParams.FLAG_NOT_TOUCHABLE != 0
+        assertTrue(through())
+        assertEquals(0, shadowOf(s).gesturesDispatched.size)
+        later(100)
+        val g = shadowOf(s).gesturesDispatched.single()
+        g.callback().onCompleted(g.description())
+        assertFalse(through())
+        s.onUnbind(null)
+    }
+
+    @Test
+    fun aFlickGoesBack() {
+        val s = service().get()
+        one<HandleView>(s)!!.apply {
+            send(MotionEvent.ACTION_DOWN, 405f, 480f)
+            send(MotionEvent.ACTION_UP, 340f, 480f)
+        }
+        assertEquals(listOf(AccessibilityService.GLOBAL_ACTION_BACK), shadowOf(s).globalActionsPerformed)
+        s.onUnbind(null)
+    }
+
+    // --- The rest
+
+    @Test
+    fun aBackupKeepsTheOptionsAndNotTheSwitch() {
+        val mine = CursorStyle(true, CursorEdge.LEFT, 40, 35, CursorSlide.SWIPE, false)
+        CursorStyle.save(ctx, mine)
+        val file = Backup.make(ctx).toJson()
+        CursorStyle.save(ctx, CursorStyle())
+        Backup.read(file)!!.restore(ctx)
+        assertEquals(mine.copy(on = false), CursorStyle.load(ctx))
+    }
+
+    @Test
+    fun pictures() {
+        fun screen(name: String, s: CursorStyle, allowed: Boolean) = captureRoboImage("build/pictures/cursor-$name.png") { AppTheme { Surface { CursorScreen(s, allowed, {}, {}, {}, {}) {} } } }
+        screen("options", CursorStyle(on = true), true)
+        screen("waiting", CursorStyle(on = true), false)
+        screen("off", CursorStyle(edge = CursorEdge.LEFT, slide = CursorSlide.SWIPE), true)
+        val (w, h) = (411 * dp).toInt() to (923 * dp).toInt()
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b).apply { drawColor(0xFF7A5F86.toInt()) }
+        val hand = CursorHand(CursorStyle(), w.toFloat(), h.toFloat(), dp, 30 * dp)
+        hand.handleDown(405 * dp, 480 * dp, 0); hand.handleMove(330 * dp, 480 * dp, 300); hand.handleUp(330 * dp, 480 * dp, 310)
+        hand.circleDown(330 * dp, 480 * dp, 400); hand.time(900)
+        for (i in 0..12) hand.circleMove((315 - i * 4) * dp, (480 - i * i * .6f) * dp)
+        CursorView(ctx, 0xFFB4C5FF.toInt()).apply { set(hand); layout(0, 0, w, h); draw(c) }
+        c.translate(w - 20 * dp, 400 * dp)
+        HandleView(ctx, CursorEdge.RIGHT, 0xFFB4C5FF.toInt()) {}.apply { layout(0, 0, (20 * dp).toInt(), (166 * dp).toInt()); draw(c) }
+        java.io.File("build/pictures/cursor-overlay.png").apply { parentFile?.mkdirs() }.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}
