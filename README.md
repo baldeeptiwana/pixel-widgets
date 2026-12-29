@@ -64,6 +64,8 @@ Swipe in from a handle at the edge of the screen, and a cursor appears that reac
 - Hold for a long press, or hold and then slide to drag
 - Tap at the very top to open your notifications
 - Put the handle on the left, the right or both edges, at the height and size you like
+- Five cursor shapes and five circle styles, in any size and color
+- A switch for each feature, so that you keep only what you use
 - Or call the cursor with a floating button, a Quick Settings tile, or two taps on the back of a Pixel
 
 It is off until you turn it on, and it needs Android's Accessibility permission.

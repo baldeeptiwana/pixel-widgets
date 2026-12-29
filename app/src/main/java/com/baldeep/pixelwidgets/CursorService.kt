@@ -84,7 +84,6 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     /** Puts up the handle as the settings say, or takes everything down. Nothing shows on the lock screen. */
     private fun match() {
         clear()
-        val before = style
         style = CursorStyle.load(this)
         val awake = getSystemService(android.os.PowerManager::class.java).isInteractive
         if (!style.on || !awake || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
@@ -110,8 +109,6 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                 this.y = (h * style.floatY / 1000f - size / 2f).roundToInt().coerceIn(0, h - size)
             })
         }
-        // Shows the new size while it is being chosen
-        if (before.on && before.circle != style.circle) call()
     }
 
     /** Brings the cursor from anything but the handle. */
@@ -164,7 +161,7 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         picture = null
     }
 
-    private fun color() = getColor(android.R.color.system_accent1_200)
+    private fun color() = CursorPen.color(this, style.circleColor)
 
     private fun params(w: Int, h: Int) = LayoutParams(
         w, h, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -209,7 +206,7 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         deed?.let(::carryOut)
     }
 
-    private fun buzz() { (handles.firstOrNull() ?: float ?: picture)?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+    private fun buzz() { if (style.buzz) (handles.firstOrNull() ?: float ?: picture)?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
     private fun plan() {
         clock.removeCallbacks(tick)
@@ -229,7 +226,7 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             picture = null
             return
         }
-        val view = picture ?: CursorView(this, color(), style.circle).also {
+        val view = picture ?: CursorView(this, style).also {
             picture = it
             windows.addView(it, params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply { flags = flags or LayoutParams.FLAG_NOT_TOUCHABLE })
         }
@@ -237,7 +234,7 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         // The window stays while the thumb is on it, and follows when it lifts
         if (pad == null) {
             pad = PadView(this, ::onPad).also { windows.addView(it, params(size(), size()).apply { flags = flags or LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH; toCircle(hand) }) }
-        } else if (hand.wake != null && !hand.held) (pad!!.layoutParams as LayoutParams).let { p ->
+        } else if (!hand.touched) (pad!!.layoutParams as LayoutParams).let { p ->
             val (x, y) = p.x to p.y
             p.toCircle(hand)
             if (p.x != x || p.y != y) windows.updateViewLayout(pad, p)
@@ -376,7 +373,7 @@ class FloatView(ctx: Context, color: Int, private val onTouch: (MotionEvent) -> 
     private val back = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xB0111318.toInt() }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; alpha = 190; style = Paint.Style.STROKE; strokeWidth = 2 * dp }
     private val front = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
-    private val arrow = CursorView.arrow(.62f * dp)
+    private val arrow = CursorPen.arrow(.62f * dp)
 
     init { contentDescription = "Show the one-handed cursor" }
 
@@ -396,10 +393,13 @@ class PadView(ctx: Context, private val onTouch: (MotionEvent) -> Unit) : View(c
 }
 
 /** The cursor, the circle, and the way that a drag will take. */
-class CursorView(ctx: Context, private val color: Int, private val wide: Int = CursorStyle().circle) : View(ctx) {
+class CursorView(ctx: Context, private val style: CursorStyle) : View(ctx) {
     private val dp = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
-    private val arrow = arrow(dp)
+    private val pen = CursorPen(dp)
+    private val color = CursorPen.color(ctx, style.color)
+    private val round = CursorPen.color(ctx, style.circleColor)
+    private val warm = CursorPen.held(round)
     private var cursor = Spot(0f, 0f)
     private var circle = Spot(0f, 0f)
     private var held = false
@@ -422,46 +422,12 @@ class CursorView(ctx: Context, private val color: Int, private val wide: Int = C
     }
 
     override fun onDraw(c: Canvas) {
-        val r = (wide / 2f - 2) * dp
-        val tint = if (held) WARM else color
-        paint.style = Paint.Style.FILL
-        paint.color = tint and 0xFFFFFF or 0x55000000
-        c.drawCircle(circle.x, circle.y, r, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 5 * dp
-        paint.color = 0x59000000
-        c.drawCircle(circle.x, circle.y, r, paint)
-        paint.strokeWidth = 3 * dp
-        paint.color = tint
-        c.drawCircle(circle.x, circle.y, r, paint)
+        pen.circle(c, circle.x, circle.y, (style.circle / 2f - 3) * dp, style.look, if (held) warm else round, style.clear)
         if (trail.size > 1) {
-            paint.color = WARM
+            paint.color = warm
             paint.strokeWidth = 5 * dp
             trail.zipWithNext { a, b -> c.drawLine(a.x, a.y, b.x, b.y, paint) }
         }
-        c.save()
-        c.translate(cursor.x, cursor.y)
-        if (pressed) c.scale(.7f, .7f)
-        paint.style = Paint.Style.FILL
-        paint.color = -1
-        c.drawPath(arrow, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2 * dp
-        paint.color = 0xFF111318.toInt()
-        c.drawPath(arrow, paint)
-        c.restore()
-    }
-
-    companion object {
-        private const val WARM = 0xFFFFB69C.toInt()
-
-        /** Its tip is at zero. */
-        fun arrow(dp: Float) = Path().apply {
-            moveTo(0f, 0f)
-            lineTo(25 * dp, 13 * dp)
-            lineTo(13 * dp, 16 * dp)
-            lineTo(8 * dp, 27 * dp)
-            close()
-        }
+        pen.cursor(c, cursor.x, cursor.y, style.shape, color, style.size / 100f * if (pressed) .7f else 1f)
     }
 }

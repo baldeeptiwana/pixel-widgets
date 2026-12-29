@@ -161,6 +161,35 @@ class CursorTest {
         assertFalse(h.shown)
     }
 
+    /** Lets go after a hold of a second, having slid 20 to the left if [slide]. */
+    private fun CursorHand.holds(slide: Boolean): Deed? {
+        circleDown(320f, 500f, 1000)
+        time(1450)
+        if (slide) { circleMove(311f, 500f); circleMove(300f, 500f) }
+        return circleUp(2000)
+    }
+
+    @Test
+    fun eachFeatureCanBeTurnedOff() {
+        val at = Spot(250f, 350f)
+        assertEquals(Deed.Tap(at), called(CursorStyle(press = false)).holds(false))
+        assertTrue(called(CursorStyle(press = false)).holds(true) is Deed.Drag)
+        assertEquals(Deed.Hold(at), called(CursorStyle(move = false)).holds(false))
+        val h = called(CursorStyle(move = false))
+        assertNull(h.holds(true))
+        assertTrue("it steers instead", h.cursor.x < 250f)
+        val none = called(CursorStyle(press = false, move = false))
+        none.circleDown(320f, 500f, 1000)
+        assertFalse(none.time(1500))
+        assertFalse(none.held)
+        assertEquals(Deed.Tap(at), none.circleUp(2000))
+
+        val top = hand(CursorStyle(shade = false)).apply { summon(0, Spot(320f, 100f)) }
+        top.circleDown(320f, 100f, 100)
+        assertEquals(Deed.Tap(Spot(250f, 0f)), top.circleUp(150))
+        assertNull("it stays", called(CursorStyle(leaves = false)).wake)
+    }
+
     @Test
     fun aPathMeetsTheCircleAlsoBetweenItsPoints() {
         val c = Spot(100f, 100f)
@@ -315,7 +344,8 @@ class CursorTest {
         CursorStyle.save(ctx, CursorStyle(on = true, edge = CursorEdge.NONE, circle = 150))
         later(10)
         assertNull(one<HandleView>(s))
-        assertEquals("the new circle shows itself", 150f, one<PadView>(s)!!.layoutParams.width / dp, 1f)
+        assertTrue(CursorService.call())
+        assertEquals(150f, one<PadView>(s)!!.layoutParams.width / dp, 1f)
         s.onUnbind(null)
     }
 
@@ -365,8 +395,29 @@ class CursorTest {
     // --- The rest
 
     @Test
+    fun whileItHoldsTheCircleLooksDifferent() {
+        assertEquals(0xFFFFB69C.toInt(), CursorPen.held(0xFFB4C5FF.toInt()))
+        assertTrue(CursorPen.held(0xFFFFB69C.toInt()) != 0xFFFFB69C.toInt())
+        assertTrue(CursorPen.held(0xFFFFA080.toInt()) != 0xFFFFB69C.toInt())
+    }
+
+    @Test
+    fun everyLook() {
+        val b = Bitmap.createBitmap((500 * dp).toInt(), (330 * dp).toInt(), Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val pen = CursorPen(dp)
+        listOf(0xFF14303A.toInt(), 0xFFE8E6EF.toInt()).forEachIndexed { row, back ->
+            c.save(); c.translate(0f, row * 165 * dp); c.clipRect(0f, 0f, 500 * dp, 165 * dp); c.drawColor(back)
+            CircleLook.entries.forEachIndexed { i, look -> pen.circle(c, (50 + i * 100) * dp, 50 * dp, 40 * dp, look, 0xFFB4C5FF.toInt(), if (row == 0) 100 else 60) }
+            CursorShape.entries.forEachIndexed { i, shape -> listOf(-1, 0xFF000000.toInt()).forEachIndexed { k, color -> pen.cursor(c, (25 + i * 100 + k * 45) * dp, 120 * dp, shape, color, 1f) } }
+            c.restore()
+        }
+        java.io.File("build/pictures/cursor-looks-all.png").apply { parentFile?.mkdirs() }.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
     fun aBackupKeepsTheOptionsAndNotTheSwitch() {
-        val mine = CursorStyle(true, CursorEdge.BOTH, 40, 35, CursorSlide.SWIPE, false, 90, 30, 140, true, 100, 200)
+        val mine = CursorStyle(true, CursorEdge.BOTH, 40, 35, CursorSlide.SWIPE, false, 90, 30, 140, true, 100, 200, CursorShape.RING, 150, CursorPen.PHONE, CircleLook.DOTS, 40, 0xFF336699.toInt(), false, false, false, false, false)
         CursorStyle.save(ctx, mine)
         val file = Backup.make(ctx).toJson()
         CursorStyle.save(ctx, CursorStyle())
@@ -375,10 +426,11 @@ class CursorTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h2100dp-night-420dpi")
+    @Config(qualifiers = "w411dp-h2900dp-night-420dpi")
     fun pictures() {
         fun screen(name: String, s: CursorStyle, allowed: Boolean) = captureRoboImage("build/pictures/cursor-$name.png") { AppTheme { Surface { CursorScreen(s, allowed, {}, {}, {}, {}) {} } } }
         screen("options", CursorStyle(on = true), true)
+        screen("looks", CursorStyle(on = true, shape = CursorShape.CLASSIC, size = 160, color = 0xFFFFD84A.toInt(), look = CircleLook.GLOW, circle = 150, circleColor = 0xFF8A4FC0.toInt()), true)
         screen("waiting", CursorStyle(on = true), false)
         screen("off", CursorStyle(edge = CursorEdge.LEFT, slide = CursorSlide.SWIPE), true)
         val (w, h) = (411 * dp).toInt() to (923 * dp).toInt()
@@ -388,7 +440,7 @@ class CursorTest {
         hand.handleDown(405 * dp, 480 * dp, 0); hand.handleMove(330 * dp, 480 * dp, 300); hand.handleUp(330 * dp, 480 * dp, 310)
         hand.circleDown(330 * dp, 480 * dp, 400); hand.time(900)
         for (i in 0..12) hand.circleMove((315 - i * 4) * dp, (480 - i * i * .6f) * dp)
-        CursorView(ctx, 0xFFB4C5FF.toInt()).apply { set(hand); layout(0, 0, w, h); draw(c) }
+        CursorView(ctx, CursorStyle()).apply { set(hand); layout(0, 0, w, h); draw(c) }
         c.translate(w - 20 * dp, 400 * dp)
         HandleView(ctx, true, 0xFFB4C5FF.toInt()) {}.apply { layout(0, 0, (20 * dp).toInt(), (166 * dp).toInt()); draw(c) }
         c.translate(-60 * dp, 250 * dp)
