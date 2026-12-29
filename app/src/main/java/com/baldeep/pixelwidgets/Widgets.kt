@@ -149,6 +149,7 @@ object Widgets {
         Kind.FIT -> FitProvider::class.java
         Kind.FOLDER -> FolderProvider::class.java
         Kind.BATTERY -> BatteryProvider::class.java
+        Kind.MUSIC -> MusicProvider::class.java
     }
 
     fun ids(ctx: Context, kind: Kind): IntArray =
@@ -160,6 +161,7 @@ object Widgets {
             FitProvider::class.java.name -> Kind.FIT
             FolderProvider::class.java.name -> Kind.FOLDER
             BatteryProvider::class.java.name -> Kind.BATTERY
+            MusicProvider::class.java.name -> Kind.MUSIC
             else -> null
         }
 
@@ -178,10 +180,12 @@ object Widgets {
         val views = when (kind) {
             Kind.CLOCK -> ClockViews.build(ctx, s, w, h)
             Kind.FIT -> FitViews.build(ctx, s, Health.saved(ctx), Health.problem(ctx), w, h)
+            Kind.MUSIC -> MusicViews.build(ctx, s, w, h)
             else -> FolderViews.build(ctx, id, s, w, h)
         }
         AppWidgetManager.getInstance(ctx).updateAppWidget(id, views)
         if (kind == Kind.CLOCK) Ticker.drawnWhole(ctx, id)
+        if (kind == Kind.MUSIC) MusicViews.drawnWhole(id)
         if (kind == Kind.FOLDER) FolderViews.drawn(ctx, id, FolderViews.state(ctx, s, w, h))
     }
 
@@ -216,7 +220,7 @@ object Widgets {
     }
 
     suspend fun refreshWeather(ctx: Context, weatherAge: Int) {
-        val skies = Kind.entries.flatMap { k -> ids(ctx, k).map { k to Styles.load(ctx, k, it) } }
+        val skies = (Kind.entries - Kind.MUSIC).flatMap { k -> ids(ctx, k).map { k to Styles.load(ctx, k, it) } }
             .filter { (_, s) -> s.scheme == Scheme.SKY && s.weather }
         val cities = skies.flatMap { (k, s) -> if (k != Kind.CLOCK || s.layout == ClockLayout.SOLO) listOf(s.city1) else listOf(s.city1, s.city2) }
         if (cities.isEmpty()) return
@@ -304,3 +308,15 @@ class ClockProvider : BaseProvider(Kind.CLOCK)
 class FitProvider : BaseProvider(Kind.FIT)
 class FolderProvider : BaseProvider(Kind.FOLDER)
 class BatteryProvider : BaseProvider(Kind.BATTERY)
+
+class MusicProvider : BaseProvider(Kind.MUSIC) {
+    override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) {
+        super.onUpdate(ctx, manager, ids)
+        MusicService.check(ctx)
+    }
+
+    override fun onDeleted(ctx: Context, ids: IntArray) {
+        super.onDeleted(ctx, ids)
+        MusicService.check(ctx)
+    }
+}

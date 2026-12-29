@@ -17,7 +17,7 @@
   <a href="CHANGELOG.md">Version history</a>
 </p>
 
-Pixel Widgets is an Android app with four Home screen widgets and a network speed display for the status bar and a cursor for one-handed use. It is made for Pixel phones, and you can change the colors, font and shape of each widget to match your Home screen.
+Pixel Widgets is an Android app with five Home screen widgets and a network speed display for the status bar and a cursor for one-handed use. It is made for Pixel phones, and you can change the colors, font and shape of each widget to match your Home screen.
 
 ## Widgets
 
@@ -61,6 +61,20 @@ How much battery is left, and when it runs out by your phone's own estimate.
 - Nine looks: a sun that sets, a bar for each hour left, a filled block, a wavy line, a moon, a falling line, plain words, a hundred dots and a clock dial
 - While it charges, the time it will be full
 - Turns red when the battery is low, at the level you choose
+
+### Music
+
+<img src="docs/music.png" alt="Seven looks of the music widget, from a round cover with buttons around it to a slim bar" width="480">
+
+The song that plays, with previous, play, next, thumbs up and thumbs down.
+
+- Seven looks to start from. Then choose the shape of the cover, of the play button and of the other buttons, each on its own: circle, rounded square, clover, flower and more
+- Colors from the cover, from your wallpaper or your own
+- How far the song is, as a ring, a wavy line or a block that fills up
+- Turn each thumb on or off
+- Made for YouTube Music, and it can follow whichever player is playing
+
+It needs Android's notification access, the only way for an app to see and control another one's music.
 
 ### Network speed
 
@@ -108,6 +122,7 @@ For the Fitbit widget, Google Health has to share its data with Health Connect. 
 - **Health numbers stay on your phone.** They are never uploaded, and the backup file leaves them out.
 - **No account, no ads, no tracking.**
 - **The app goes online for two things.** It asks [Open-Meteo](https://open-meteo.com) for the weather and for city names, sending only a city's coordinates or the letters you type. It asks GitHub whether there is a new version.
+- **The music widget** is set to be handed no notifications, although Android's permission is named after them. The song that plays stays on your phone.
 - **Network speed** reads the phone's own counters and sends nothing.
 - **One-handed cursor** may only make touches. It doesn't ask to read your screen.
 

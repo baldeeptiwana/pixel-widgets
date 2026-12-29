@@ -76,6 +76,12 @@ fun SettingsTab(
         SettingRow(R.drawable.ic_used, "Most used apps first", if (usage) "On, when you add apps with the plus" else "Off. Needs Usage access, which stays on this phone.", onUsage)
         if (!usage) SettingRow(R.drawable.ic_settings, "If Android says it's restricted", "Open App info, tap the three dots at the top, then Allow restricted settings.", onInfo)
     }
+    Head("Music")
+    val music = Music.allowed(ctx)
+    Lines {
+        SettingRow(R.drawable.ic_music, "Notification access", if (music) "On, to see and control what plays. No notification is read." else "Off. Android asks for it before an app may control your music.", { Music.openAccess(ctx) })
+        if (!music) SettingRow(R.drawable.ic_settings, "If Android says it's restricted", "Open App info, tap the three dots at the top, then Allow restricted settings.", onInfo)
+    }
     Head("Your settings")
     Lines {
         SettingRow(R.drawable.ic_save, "Back up to a file", "Every widget with its name and settings, a folder's apps too. No health numbers.", onSave)
@@ -86,7 +92,7 @@ fun SettingsTab(
     if (!updating) Column(Modifier.padding(start = 8.dp)) { update() }
     Text(
         "Your health numbers stay on this phone. The app goes online only for the clock's weather and city search, from Open-Meteo.com, where it sends only the city, and to look for its own updates on GitHub.com. It reads steps, distance, floors, " +
-            "calories, heart rate, its variability, breathing rate and sleep only to show them on the widget.",
+            "calories, heart rate, its variability, breathing rate and sleep only to show them on the widget. The song that plays stays on this phone too.",
         Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

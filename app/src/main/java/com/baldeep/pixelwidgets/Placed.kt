@@ -26,7 +26,7 @@ object Names {
 }
 
 /** What a tap on "Fix" does. */
-enum class Fix { ASK_HEALTH, SETTINGS, APP_INFO, EDIT }
+enum class Fix { ASK_HEALTH, SETTINGS, APP_INFO, EDIT, MUSIC }
 
 /** Something that keeps a widget from working as it should, and only the person can set right. */
 data class Trouble(val text: String, val fix: Fix)
@@ -49,6 +49,7 @@ data class Placed(
             Kind.FIT -> "Fitbit, ${s.fitLayout.label.lowercase()}"
             Kind.BATTERY -> "Battery, ${s.batteryLook.label.lowercase()}"
             Kind.FOLDER -> "Folder, " + if (s.apps.size == 1) "1 app" else "${s.apps.size} apps"
+            Kind.MUSIC -> "Music, " + s.musicLayout.label.lowercase()
         }
 
         fun trouble(ctx: Context, kind: Kind, s: Style): Trouble? {
@@ -58,6 +59,7 @@ data class Placed(
             return when (kind) {
                 Kind.FIT -> fitTrouble(ctx)
                 Kind.CLOCK, Kind.BATTERY -> null
+                Kind.MUSIC -> if (Music.allowed(ctx)) null else Trouble("Needs notification access to see and control your music", Fix.MUSIC)
                 Kind.FOLDER -> s.apps.count { FolderApps.find(ctx, it) == null }.takeIf { it > 0 }?.let {
                     Trouble(if (it == 1) "1 of its apps isn't on this phone" else "$it of its apps aren't on this phone", Fix.EDIT)
                 }

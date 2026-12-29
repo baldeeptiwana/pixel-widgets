@@ -8,7 +8,7 @@ import org.json.JSONObject
 import kotlin.math.min
 
 /** [all]: what several of them are called. */
-enum class Kind(val title: String, val all: String) { CLOCK("Big clock", "clocks"), FIT("Fitbit today", "Fitbit widgets"), FOLDER("Smart folder", "folders"), BATTERY("Battery", "battery widgets") }
+enum class Kind(val title: String, val all: String) { CLOCK("Big clock", "clocks"), FIT("Fitbit today", "Fitbit widgets"), FOLDER("Smart folder", "folders"), BATTERY("Battery", "battery widgets"), MUSIC("Music", "music widgets") }
 
 /** The folder's icons. */
 enum class IconColors(val label: String) {
@@ -152,6 +152,22 @@ data class Style(
     /** From this percent down, the battery widget turns red. 0: never. */
     val lowLevel: Int = 20,
     val tapBattery: String = Tap.BATTERY,
+    // Music
+    val musicLayout: MusicLayout = MusicLayout.CORNERS,
+    val coverShape: Form = Form.CIRCLE,
+    val playShape: Form = Form.SQUARE,
+    val buttonShape: Form = Form.CIRCLE,
+    val thumbsUp: Boolean = true,
+    val thumbsDown: Boolean = false,
+    val songText: Boolean = true,
+    val songProgress: Boolean = true,
+    val musicColors: MusicColors = MusicColors.COVER,
+    /** For [MusicColors.CUSTOM]: the play button, the other buttons and the card. */
+    val musicMain: Int = 0xFFF3EAD2.toInt(),
+    val musicOther: Int = 0xFF0B0B08.toInt(),
+    val musicCard: Int = 0xFF1B1A10.toInt(),
+    /** The player to show, or [Music.ANY]. */
+    val musicApp: String = Music.YOUTUBE_MUSIC,
 ) {
     val city1 get() = City(name1, zone1, lat1, lon1)
     val city2 get() = City(name2, zone2, lat2, lon2)
@@ -166,6 +182,12 @@ data class Style(
 
     /** From one folder to another, the icons' colors and shape belong to the look too. */
     fun withFolderLook(other: Style) = withLook(other).copy(iconColors = other.iconColors, iconBack = other.iconBack, iconFront = other.iconFront, iconShape = other.iconShape)
+
+    /** From one music widget to another, so do the shapes, the arrangement and the buttons' colors. */
+    fun withMusicLook(other: Style) = withLook(other).copy(
+        musicLayout = other.musicLayout, coverShape = other.coverShape, playShape = other.playShape, buttonShape = other.buttonShape,
+        musicColors = other.musicColors, musicMain = other.musicMain, musicOther = other.musicOther, musicCard = other.musicCard,
+    )
 
     /** These settings, as they are saved or put on another widget: a folder's apps stay with that folder. */
     fun withoutApps() = copy(apps = emptyList())
@@ -194,15 +216,19 @@ data class Style(
         put("apps", JSONArray(apps)); put("iconColors", iconColors.name); put("iconBack", iconBack); put("iconFront", iconFront)
         put("iconShape", iconShape.name); put("iconSize", iconSize); put("appNames", appNames); put("plus", plus)
         put("batteryLook", batteryLook.name); put("lowLevel", lowLevel); put("tapBattery", tapBattery)
+        put("musicLayout", musicLayout.name); put("coverShape", coverShape.name); put("playShape", playShape.name); put("buttonShape", buttonShape.name)
+        put("thumbsUp", thumbsUp); put("thumbsDown", thumbsDown); put("songText", songText); put("songProgress", songProgress)
+        put("musicColors", musicColors.name); put("musicMain", musicMain); put("musicOther", musicOther); put("musicCard", musicCard); put("musicApp", musicApp)
     }.toString()
 
     companion object {
         val clock = Style(cardOpacity = 0, ink = Color.WHITE, weight = 2, shadow = true)
         val fit = Style()
         val folder = Style(scheme = Scheme.CUSTOM, customColor = 0xFF1B1A10.toInt(), corner = 28)
+        val music = Style(corner = 30, weight = 2)
         val battery = Style(scheme = Scheme.CUSTOM, customColor = 0xFF1D1A07.toInt(), weight = 2)
 
-        fun default(kind: Kind) = when (kind) { Kind.CLOCK -> clock; Kind.FIT -> fit; Kind.FOLDER -> folder; Kind.BATTERY -> battery }
+        fun default(kind: Kind) = when (kind) { Kind.CLOCK -> clock; Kind.FIT -> fit; Kind.FOLDER -> folder; Kind.BATTERY -> battery; Kind.MUSIC -> music }
 
         private inline fun <reified T : Enum<T>> pick(name: String, fallback: T): T =
             enumValues<T>().firstOrNull { it.name == name } ?: fallback
@@ -279,6 +305,19 @@ data class Style(
                 batteryLook = pick(o.optString("batteryLook"), d.batteryLook),
                 lowLevel = o.optInt("lowLevel", d.lowLevel).coerceIn(0, 50),
                 tapBattery = o.optString("tapBattery", d.tapBattery),
+                musicLayout = pick(o.optString("musicLayout"), d.musicLayout),
+                coverShape = pick(o.optString("coverShape"), d.coverShape),
+                playShape = pick(o.optString("playShape"), d.playShape),
+                buttonShape = pick(o.optString("buttonShape"), d.buttonShape),
+                thumbsUp = o.optBoolean("thumbsUp", d.thumbsUp),
+                thumbsDown = o.optBoolean("thumbsDown", d.thumbsDown),
+                songText = o.optBoolean("songText", d.songText),
+                songProgress = o.optBoolean("songProgress", d.songProgress),
+                musicColors = pick(o.optString("musicColors"), d.musicColors),
+                musicMain = o.optInt("musicMain", d.musicMain),
+                musicOther = o.optInt("musicOther", d.musicOther),
+                musicCard = o.optInt("musicCard", d.musicCard),
+                musicApp = o.optString("musicApp", d.musicApp),
             ).let { if (o.optInt("version", 1) < 3) it.copy(name1 = it.city1.ownName(), name2 = it.city2.ownName()) else it }
         } catch (e: org.json.JSONException) {
             d
@@ -291,7 +330,7 @@ data class Preset(val label: String, val apply: (Style) -> Style)
 /** Without pill and accent colors of its own. */
 private fun Style.plain() = copy(pillColor = AUTO, accent = AUTO)
 
-fun presets(kind: Kind): List<Preset> = listOfNotNull(
+fun presets(kind: Kind): List<Preset> = if (kind == Kind.MUSIC) musicPresets else listOfNotNull(
     if (kind == Kind.FOLDER || kind == Kind.BATTERY) Preset("Olive black") { it.copy(scheme = Scheme.CUSTOM, customColor = Style.default(kind).customColor, cardOpacity = 100, ink = 0, shadow = false).plain() }
     else Preset("Day and night") { it.withSky().copy(effects = true, moving = true, drawing = false, dayBar = true) },
     if (kind == Kind.BATTERY) Preset("Cream on black") { it.copy(scheme = Scheme.CUSTOM, customColor = 0xFF050504.toInt(), cardOpacity = 100, ink = 0, shadow = false).plain() } else null,
@@ -353,7 +392,7 @@ object Looks {
 
     private fun put(ctx: Context, kind: Kind, id: Int, style: Style) {
         val old = Styles.load(ctx, kind, id)
-        val new = if (kind == Kind.FOLDER) old.withFolderLook(style) else old.withLook(style)
+        val new = if (kind == Kind.FOLDER) old.withFolderLook(style) else if (kind == Kind.MUSIC) old.withMusicLook(style) else old.withLook(style)
         Setups.keep(ctx, kind, old, new)
         Styles.save(ctx, kind, id, new)
     }

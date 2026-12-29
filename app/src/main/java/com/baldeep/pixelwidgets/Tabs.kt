@@ -89,7 +89,7 @@ class Extra(
     val onFlip: (Boolean) -> Unit, val onOpen: () -> Unit, val picture: @Composable () -> Unit,
 )
 
-fun iconOf(kind: Kind) = when (kind) { Kind.CLOCK -> R.drawable.ic_clock; Kind.FIT -> R.drawable.ic_heart; Kind.FOLDER -> R.drawable.ic_folder; Kind.BATTERY -> R.drawable.ic_battery }
+fun iconOf(kind: Kind) = when (kind) { Kind.CLOCK -> R.drawable.ic_clock; Kind.FIT -> R.drawable.ic_heart; Kind.FOLDER -> R.drawable.ic_folder; Kind.BATTERY -> R.drawable.ic_battery; Kind.MUSIC -> R.drawable.ic_music }
 
 /** The tabs at the foot, and [content] above them. A dot marks a tab where something waits for the person. */
 @Composable
@@ -227,14 +227,15 @@ private fun aboutKind(kind: Kind) = when (kind) {
     Kind.FIT -> "Steps, heart rate, sleep and more, filling toward your goals"
     Kind.FOLDER -> "Your apps in any size, to scroll through"
     Kind.BATTERY -> "How much is left and when it runs out, in nine looks"
+    Kind.MUSIC -> "The song that plays, with the buttons to control it"
 }
 
 @Composable
 fun AllTab(data: FitData?, placed: List<Placed>, extras: List<Extra> = emptyList()) = Tab(Page.ALL) { shown ->
     val ctx = LocalContext.current
     @Composable
-    fun picture(kind: Kind, most: Float) =
-        WidgetPicture(kind, Styles.load(ctx, kind, 0), data ?: FitData.sample, if (kind == Kind.FOLDER) 300f else 330f, if (kind == Kind.CLOCK) 96f else if (kind == Kind.FIT || kind == Kind.BATTERY) 92f else 170f, most)
+    fun picture(kind: Kind, most: Float) = if (kind == Kind.MUSIC) Styles.load(ctx, kind, 0).let { s -> s.musicLayout.size.let { (w, h) -> WidgetPicture(kind, s, null, w, h, most) } }
+        else WidgetPicture(kind, Styles.load(ctx, kind, 0), data ?: FitData.sample, if (kind == Kind.FOLDER) 300f else 330f, if (kind == Kind.CLOCK) 96f else if (kind == Kind.FIT || kind == Kind.BATTERY) 92f else 170f, most)
     when (shown) {
         Shown.TILES -> {
             Kind.entries.forEach { kind ->
@@ -480,7 +481,7 @@ fun HoldActions(p: Placed, others: Int, data: FitData?, onEdit: () -> Unit, onRe
     }
 }
 
-private fun one(kind: Kind) = when (kind) { Kind.CLOCK -> "clock"; Kind.FIT -> "Fitbit widget"; Kind.FOLDER -> "folder"; Kind.BATTERY -> "battery widget" }
+private fun one(kind: Kind) = when (kind) { Kind.CLOCK -> "clock"; Kind.FIT -> "Fitbit widget"; Kind.FOLDER -> "folder"; Kind.BATTERY -> "battery widget"; Kind.MUSIC -> "music widget" }
 
 @Composable
 private fun Action(icon: Int, title: String, note: String, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, act: () -> Unit) = Row(

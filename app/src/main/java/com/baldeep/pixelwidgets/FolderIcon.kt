@@ -59,7 +59,7 @@ object FolderIcon {
     private val cache = LruCache<String, Bitmap>(300)
 
     /** The outline of a shape, in a square of 50. */
-    private fun outline(shape: IconShape): Path = when (shape) {
+    internal fun outline(shape: IconShape): Path = when (shape) {
         IconShape.CLOVER -> PathParser.createPathFromPathData(
             "M14,0C20,0 21,3 25,3C29,3 30,0 36,0C44,0 50,6 50,14C50,20 47,21 47,25C47,29 50,30 50,36C50,44 44,50 36,50" +
                 "C30,50 29,47 25,47C21,47 20,50 14,50C6,50 0,44 0,36C0,30 3,29 3,25C3,21 0,20 0,14C0,6 6,0 14,0Z"

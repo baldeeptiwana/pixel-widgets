@@ -92,6 +92,7 @@ private fun Main(wanted: Page?, onOpened: () -> Unit) {
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         visit++
+        MusicService.check(ctx)
         Updates.check(ctx, asked = false)
         // Also starts the clock again after Android has stopped the app
         if (Kind.entries.any { Widgets.ids(ctx, it).isNotEmpty() }) Widgets.schedule(ctx)
@@ -138,6 +139,7 @@ private fun Main(wanted: Page?, onOpened: () -> Unit) {
                         Fix.SETTINGS -> page = Page.SETTINGS
                         Fix.APP_INFO -> openAppInfo(ctx)
                         Fix.EDIT -> openEditor(ctx, one.kind, one.id)
+                        Fix.MUSIC -> Music.openAccess(ctx)
                     }
                 },
                 onAddKept = { key, kept -> if (!Waiting.add(ctx, key, kept.kind)) sayHowToAdd(ctx) },

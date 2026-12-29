@@ -101,7 +101,7 @@ class EditActivity : ComponentActivity() {
         val kind = (if (id != 0) Widgets.kindOf(this, id) else Kind.entries.firstOrNull { it.name == intent.getStringExtra("kind") })
         if (kind == null) return finish()
         setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
-        val (w, h) = if (id != 0) Widgets.size(this, id) else if (kind == Kind.FOLDER) 300f to 200f else 360f to 92f
+        val (w, h) = if (id != 0) Widgets.size(this, id) else if (kind == Kind.FOLDER) 300f to 200f else if (kind == Kind.MUSIC) 186f to 186f else 360f to 92f
         setContent {
             AppTheme {
                 BarColors()
@@ -117,6 +117,7 @@ class EditActivity : ComponentActivity() {
                         Setups.keep(this@EditActivity, kind, old, style)
                         Styles.save(this@EditActivity, kind, id, style)
                         if (id != 0) Widgets.update(this@EditActivity, kind, id)
+                        if (kind == Kind.MUSIC) MusicService.check(this@EditActivity)
                     }
                     fun go() = if (byArrow) toFirstScreen() else finish()
                     fun leave(arrow: Boolean) {
@@ -153,6 +154,7 @@ private fun tabsOf(kind: Kind) = when (kind) {
     Kind.FIT -> listOf("Look", "Numbers", "Saved")
     Kind.FOLDER -> listOf("Apps", "Look", "Saved")
     Kind.BATTERY -> listOf("Battery", "Look", "Saved")
+    Kind.MUSIC -> listOf("Look", "Buttons", "Player", "Saved")
 }
 
 /** Settings can be opened from a widget, with no first screen under them, so to close them is not enough. */
@@ -184,7 +186,7 @@ private val pale = Brush.linearGradient(listOf(Color(0xFFF4EFE6), Color(0xFFDDE7
 fun WidgetPreview(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, ground: Int = 0, power: Power? = null) {
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(listOf(bright, dark, pale)[ground]).padding(horizontal = 12.dp, vertical = 20.dp), contentAlignment = Alignment.Center) {
         // A slim folder is taller than the settings have room for
-        WidgetPicture(kind, style, data, w, h, if (kind == Kind.FOLDER || kind == Kind.BATTERY) 230f else h, power)
+        WidgetPicture(kind, style, data, w, h, if (kind == Kind.FOLDER || kind == Kind.BATTERY || kind == Kind.MUSIC) 230f else h, power)
     }
 }
 
@@ -212,6 +214,7 @@ fun WidgetPicture(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, 
                         Kind.FIT -> FitViews.build(box.context, style, data, null, w, h)
                         Kind.FOLDER -> FolderViews.build(box.context, 0, style, w, h, sample = true)
                         Kind.BATTERY -> BatteryViews.build(box.context, style, power ?: Battery.read(box.context), w, h)
+                        Kind.MUSIC -> MusicViews.build(box.context, style, w, h, sample = true)
                     }
                     box.removeAllViews()
                     box.addView(views.apply(box.context, box))
@@ -260,13 +263,17 @@ fun Editor(
             Button(onClick = onDone) { Text(if (placed) "Done" else "Add to Home screen") }
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            key(fetched) { WidgetPreview(kind, s, data, w, if (tall) 190f else h, ground, trying.power()) }
+            key(fetched) {
+                // Before it is placed, a music widget shows in the size that suits its arrangement
+                val (mw, mh) = if (kind == Kind.MUSIC && !placed) s.musicLayout.size else w to if (tall) 190f else h
+                WidgetPreview(kind, s, data, mw, mh, ground, trying.power())
+            }
             if (kind == Kind.BATTERY) Chips(Trying.entries, { it.label }, { trying == it }) { trying = it }
             if (kind == Kind.FIT && sample) SampleNote()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val grounds = listOf("bright", "dark", "pale")
                 TextButton(onClick = { ground = (ground + 1) % grounds.size }) { Text("Backdrop: ${grounds[ground]}") }
-                if (!placed && kind != Kind.FOLDER) TextButton(onClick = { tall = !tall }) { Text(if (tall) "Two rows" else "One row") }
+                if (!placed && kind != Kind.FOLDER && kind != Kind.MUSIC) TextButton(onClick = { tall = !tall }) { Text(if (tall) "Two rows" else "One row") }
                 Box(Modifier.weight(1f))
                 FilledTonalButton(onClick = { onUndo?.invoke() }, Modifier.padding(start = 8.dp), enabled = onUndo != null) {
                     Icon(painterResource(R.drawable.ic_undo), null, Modifier.size(18.dp))
@@ -285,6 +292,8 @@ fun Editor(
         ) {
             when {
                 tabs[tab] == "Look" -> Look(kind, s, onChange)
+                tabs[tab] == "Buttons" -> MusicButtons(s, onChange)
+                tabs[tab] == "Player" -> MusicPlayer(s, onChange)
                 tabs[tab] == "Saved" -> Saved(kind, s, onChange)
                 tabs[tab] == "Apps" -> AppsTab(s, onChange)
                 tabs[tab] == "Battery" -> BatteryTab(s, trying.power(), onChange)
@@ -300,7 +309,7 @@ fun Editor(
 
 private fun percent(n: Int) = if (n == 0) "Invisible" else "$n%"
 private fun colorName(c: Int, auto: String) = if (c == AUTO) auto else if (c == FROM_WALLPAPER) "Wallpaper" else "Custom"
-private fun sum(vararg parts: String?) = parts.filterNotNull().joinToString(" · ")
+internal fun sum(vararg parts: String?) = parts.filterNotNull().joinToString(" · ")
 
 @Composable
 private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
@@ -315,7 +324,8 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
     if (kind == Kind.BATTERY && !ownSky) Section("Battery color", colorName(s.accent, "Matches the card")) {
         ColorChoice("Bars, dots, lines and pictures", s.accent, "Match the card") { set(s.copy(accent = it)) }
     }
-    Section("Background", sum(s.scheme.label.takeIf { !ownSky }, percent(s.cardOpacity))) {
+    if (kind == Kind.MUSIC) MusicLookSections(s, set)
+    else Section("Background", sum(s.scheme.label.takeIf { !ownSky }, percent(s.cardOpacity))) {
         if (ownSky) Text("Setting sun has its own sky colors, so the card color shows only on the other looks.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Group("Card color") {
             val ctx = LocalContext.current
@@ -345,7 +355,7 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
         Slide(if (blocks) "Their opacity" else "Pill opacity", s.pillOpacity, 0..100, ::percent) { set(s.copy(pillOpacity = it)) }
     }
     // A folder without names has no text
-    if (kind == Kind.FOLDER && !s.appNames) return
+    if (kind == Kind.FOLDER && !s.appNames || kind == Kind.MUSIC && !s.showsText) return
     val weights = listOf("Light", "Medium", "Bold")
     val hasWeights = s.font.fonts.distinct().size > 1
     Section("Text", sum(s.font.label, weights[s.weight].takeIf { hasWeights }, "${s.scale}%")) {
@@ -482,6 +492,8 @@ private fun Numbers(s: Style, set: (Style) -> Unit) {
     }
 }
 
+private fun lookOn(kind: Kind, s: Style, look: Style) = if (kind == Kind.MUSIC) s.withMusicLook(look) else s.withLook(look)
+
 @Composable
 private fun SavedLooks(kind: Kind, s: Style, set: (Style) -> Unit) {
     val ctx = LocalContext.current
@@ -489,10 +501,10 @@ private fun SavedLooks(kind: Kind, s: Style, set: (Style) -> Unit) {
     var naming by remember { mutableStateOf(false) }
     var everywhere by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<String?>(null) }
-    val current = looks.firstOrNull { s.withLook(it.second) == s }?.first
+    val current = looks.firstOrNull { lookOn(kind, s, it.second) == s }?.first
     Group("My looks") {
         if (looks.isEmpty()) Text("Save the colors, font and shape that you like, then use them on any widget. To save everything, open the Saved tab.", style = MaterialTheme.typography.bodyMedium)
-        else Chips(looks, { it.first }, { it.first == current }) { set(s.withLook(it.second)) }
+        else Chips(looks, { it.first }, { it.first == current }) { set(lookOn(kind, s, it.second)) }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (current == null) FilledTonalButton(onClick = { naming = true }) { Text("Save this look") }
             else TextButton(onClick = { deleting = current }) { Text("Delete $current") }
@@ -539,6 +551,7 @@ private fun Saved(kind: Kind, s: Style, set: (Style) -> Unit) {
         Kind.FIT -> "colors, fonts, sizes, layout, numbers and goals"
         Kind.FOLDER -> "colors, icons, font and shape"
         Kind.BATTERY -> "how it is shown, colors, font and shape"
+        Kind.MUSIC -> "colors, shapes, arrangement, buttons and player"
     }
     Panel { Group("Save these settings") {
         Text(if (kind == Kind.FOLDER) "Keeps how this folder looks: $what. Apps are not saved, so you can use the settings on another folder." else "Keeps everything about this widget: $what.", style = MaterialTheme.typography.bodyMedium)
@@ -712,7 +725,7 @@ fun Toggle(title: String, note: String?, on: Boolean, set: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun Swatch(name: String, color: Color, on: Boolean, pick: () -> Unit) {
+internal fun Swatch(name: String, color: Color, on: Boolean, pick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(
             Modifier.size(52.dp).clip(CircleShape).background(color)

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three pictures, one over the other, so that the ring or line can move alone. The rest are places to tap. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layoutDirection="ltr">
+    <ImageView android:id="@+id/base" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no" />
+    <ImageView android:id="@+id/progress" android:layout_width="1dp" android:layout_height="1dp" android:scaleType="fitXY" android:importantForAccessibility="no" />
+    <ImageView android:id="@+id/top" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no" />
+    <FrameLayout android:id="@+id/tap_cover" android:layout_width="1dp" android:layout_height="1dp" android:background="@drawable/music_press" android:visibility="gone" />
+    <FrameLayout android:id="@+id/tap_previous" android:layout_width="1dp" android:layout_height="1dp" android:background="@drawable/music_press" android:visibility="gone" />
+    <FrameLayout android:id="@+id/tap_play" android:layout_width="1dp" android:layout_height="1dp" android:background="@drawable/music_press" android:visibility="gone" />
+    <FrameLayout android:id="@+id/tap_next" android:layout_width="1dp" android:layout_height="1dp" android:background="@drawable/music_press" android:visibility="gone" />
+    <FrameLayout android:id="@+id/tap_up" android:layout_width="1dp" android:layout_height="1dp" android:background="@drawable/music_press" android:visibility="gone" />
+    <FrameLayout android:id="@+id/tap_down" android:layout_width="1dp" android:layout_height="1dp" android:background="@drawable/music_press" android:visibility="gone" />
+</FrameLayout>
