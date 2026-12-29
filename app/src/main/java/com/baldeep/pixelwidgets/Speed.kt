@@ -13,14 +13,16 @@ enum class SpeedShow(val label: String) {
     SMART("Smart"), DOWN("Download"), UP("Upload"), TOTAL("Total")
 }
 
+/** What stands in the status bar while next to nothing is loading. */
+enum class SpeedIdle(val label: String) { HIDE("Show nothing"), ZERO("Show 0"), DOT("Small dot") }
+
 /** The choices for the speed in the status bar. */
 data class SpeedStyle(
     val on: Boolean = false,
     val show: SpeedShow = SpeedShow.SMART,
     /** Megabits, as internet plans are sold, and not megabytes. */
     val bits: Boolean = false,
-    /** A small dot in place of the number while next to nothing is loading. */
-    val dot: Boolean = false,
+    val idle: SpeedIdle = SpeedIdle.HIDE,
     val seconds: Int = 2,
     /** Null for the phone's own font. */
     val font: WidgetFont? = null,
@@ -32,13 +34,14 @@ data class SpeedStyle(
             SpeedStyle(
                 p.getBoolean("on", false),
                 SpeedShow.entries.firstOrNull { it.name == p.getString("show", null) } ?: SpeedShow.SMART,
-                p.getBoolean("bits", false), p.getBoolean("dot", false), p.getInt("seconds", 2).coerceIn(1, 60),
+                p.getBoolean("bits", false), SpeedIdle.entries.firstOrNull { it.name == p.getString("idle", null) } ?: SpeedIdle.HIDE,
+                p.getInt("seconds", 2).coerceIn(1, 60),
                 WidgetFont.entries.firstOrNull { it.name == p.getString("font", null) },
             )
         }
 
         fun save(ctx: Context, s: SpeedStyle) = prefs(ctx).edit()
-            .putBoolean("on", s.on).putString("show", s.show.name).putBoolean("bits", s.bits).putBoolean("dot", s.dot).putInt("seconds", s.seconds).putString("font", s.font?.name).apply()
+            .putBoolean("on", s.on).putString("show", s.show.name).putBoolean("bits", s.bits).putString("idle", s.idle.name).putInt("seconds", s.seconds).putString("font", s.font?.name).apply()
     }
 }
 
@@ -69,7 +72,29 @@ data class SpeedText(val number: String, val unit: String) {
 }
 
 /** What the icon says: [up] is null without an arrow. */
-data class SpeedSign(val text: SpeedText, val up: Boolean? = null)
+data class SpeedSign(val text: SpeedText, val up: Boolean? = null) {
+    companion object {
+        val DOT = SpeedSign(SpeedText("•", ""))
+        val NOTHING = SpeedSign(SpeedText("", ""))
+    }
+}
+
+/** Tells when the speed has been next to nothing for a while, so that a short pause does not make the icon come and go. */
+class SpeedQuiet {
+    private var since = -1L
+
+    /** [clock] in milliseconds. */
+    fun see(speed: Long, clock: Long): Boolean {
+        if (speed >= LEAST) since = -1 else if (since < 0) since = clock
+        return since >= 0 && clock - since >= WAIT
+    }
+
+    companion object {
+        /** Phones chat a little all the time. */
+        const val LEAST = 5_000L
+        const val WAIT = 6_000L
+    }
+}
 
 /**
  * Chooses the direction that smart mode shows. It turns when the other one is clearly higher twice in a row, or at once
@@ -92,8 +117,7 @@ class SpeedTurn {
     }
 
     private companion object {
-        /** Below this, the phone only chats a little. */
-        const val LEAST = 5_000L
+        const val LEAST = SpeedQuiet.LEAST
     }
 }
 

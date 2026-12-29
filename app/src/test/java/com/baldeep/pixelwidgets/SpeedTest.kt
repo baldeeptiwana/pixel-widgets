@@ -3,12 +3,15 @@ package com.baldeep.pixelwidgets
 import android.Manifest
 import android.app.Application
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
+import android.os.Handler
 import android.os.Looper
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Image
@@ -36,6 +39,7 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.Duration
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -159,6 +163,28 @@ class SpeedTest {
         assertEquals("sans-serif", PhoneFont.body)
     }
 
+    /** Closed, it is one line, and the line has room for the longest numbers. */
+    @Test
+    fun theClosedNotificationIsOneLine() {
+        val a = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        val d = a.resources.displayMetrics.density
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.DKGRAY) }
+        listOf(SpeedReading(1_200_000, 84_000, 2_400_000_000, 310_000_000), SpeedReading(888_000, 888_000, 88_000_000_000, 0)).forEach { r ->
+            val n = SpeedService.notification(ctx, r, SpeedSign(SpeedText.of(r.down, false, true), false), SpeedStyle())
+            assertNull(n.extras.getCharSequence(Notification.EXTRA_TEXT))
+            val v = Notification.Builder.recoverBuilder(a, n).createContentView().apply(a, box)
+            box.addView(v, LinearLayout.LayoutParams((379 * d).toInt(), -2).apply { bottomMargin = (8 * d).toInt() })
+        }
+        a.setContentView(box, FrameLayout.LayoutParams((379 * d).toInt(), -2))
+        shadowOf(Looper.getMainLooper()).idle()
+        for (i in 0..1) {
+            assertEquals(56f, box.getChildAt(i).height / d, 1f)
+            val title = box.getChildAt(i).findViewById<TextView>(android.R.id.title)
+            assertEquals("cut off", 0, title.layout.getEllipsisCount(0))
+        }
+        box.captureRoboImage("build/pictures/speed-closed.png")
+    }
+
     private fun service() = Robolectric.buildService(SpeedService::class.java, Intent(ctx, SpeedService::class.java))
     private fun allow() = shadowOf(ctx).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
@@ -182,6 +208,42 @@ class SpeedTest {
     }
 
     @Test
+    fun aShortPauseHidesNothing() {
+        val q = SpeedQuiet()
+        assertFalse(q.see(900_000, 0))
+        assertFalse(q.see(0, 2000))
+        assertFalse(q.see(900_000, 4000))
+        assertFalse(q.see(0, 6000))
+        assertFalse("small chatter is nothing", q.see(2_000, 10_000))
+        assertTrue(q.see(0, 12_000))
+        assertFalse("back at once", q.see(20_000, 14_000))
+    }
+
+    /** With the service's own channel turned off, the speed's notification can go away. */
+    @Test
+    fun nothingIsLeftOnceTheChannelIsOff() {
+        allow()
+        val m = ctx.getSystemService(NotificationManager::class.java)
+        SpeedStyle.save(ctx, SpeedStyle(on = true))
+        assertFalse(SpeedService.hidden(ctx))
+        val first = service().create().startCommand(0, 1)
+        assertEquals(SpeedService.CHANNEL, shadowOf(first.get()).lastForegroundNotification.channelId)
+        first.destroy()
+
+        m.createNotificationChannel(NotificationChannel(SpeedService.KEEP, "x", NotificationManager.IMPORTANCE_NONE))
+        assertTrue(SpeedService.hidden(ctx))
+        val s = service().create().startCommand(0, 1)
+        assertEquals(SpeedService.KEEP, shadowOf(s.get()).lastForegroundNotification.channelId)
+        val hand = SpeedService::class.java.getDeclaredField("hand").apply { isAccessible = true }.get(s.get()) as Handler
+        fun shown() = m.activeNotifications.filter { it.notification.channelId == SpeedService.CHANNEL }.size
+        shadowOf(hand.looper).idle()
+        assertEquals("first a 0", 1, shown())
+        shadowOf(hand.looper).idleFor(Duration.ofSeconds(10))
+        assertEquals("then nothing", 0, shown())
+        s.destroy()
+    }
+
+    @Test
     fun itComesBackAfterARestartOnlyIfItWasOn() {
         val starter = SpeedStarter()
         starter.onReceive(ctx, Intent(Intent.ACTION_BOOT_COMPLETED))
@@ -193,14 +255,14 @@ class SpeedTest {
 
     @Test
     fun pictures() {
-        captureRoboImage("build/pictures/speed-options.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(on = true), false, {}, {}, {}) } } }
-        captureRoboImage("build/pictures/speed-blocked.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(show = SpeedShow.UP, bits = true, dot = true, seconds = 5, font = WidgetFont.FREDOKA), true, {}, {}, {}) } } }
+        captureRoboImage("build/pictures/speed-options.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(on = true), false, {}, {}) {} } } }
+        captureRoboImage("build/pictures/speed-blocked.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(show = SpeedShow.UP, bits = true, idle = SpeedIdle.DOT, seconds = 5, font = WidgetFont.FREDOKA), true, {}, {}) {} } } }
         captureRoboImage("build/pictures/speed-icons.png") {
             val c = LocalContext.current
             Row(Modifier.background(androidx.compose.ui.graphics.Color(0xFF14303A)).padding(12.dp)) {
                 listOf(84_000L, 1_200_000L).forEach { n -> listOf(null, false, true).forEach { up -> Image(SpeedIcon.draw(c, SpeedSign(SpeedText.of(n, false, up != null), up)).asImageBitmap(), null, Modifier.padding(2.dp).size(24.dp)) } }
                 WidgetFont.entries.forEach { f -> Image(SpeedIcon.draw(c, SpeedSign(SpeedText.of(840_000, false, true), true), f).asImageBitmap(), null, Modifier.padding(2.dp).size(24.dp)) }
-                Image(SpeedIcon.draw(c, null).asImageBitmap(), null, Modifier.size(24.dp))
+                Image(SpeedIcon.draw(c, SpeedSign.DOT).asImageBitmap(), null, Modifier.size(24.dp))
             }
         }
     }

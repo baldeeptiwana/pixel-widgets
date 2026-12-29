@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,14 +64,14 @@ class SpeedActivity : ComponentActivity() {
             AppTheme {
                 Surface(Modifier.fillMaxSize()) {
                     val state = rememberSpeed()
-                    SpeedScreen(state.style, state.blocked, onBack = { toFirstScreen() }, onAllow = state.allow, onChange = state.change)
+                    SpeedScreen(state.style, state.blocked, onBack = { toFirstScreen() }, onAllow = state.allow, clear = state.clear, onClear = state.offer, onChange = state.change)
                 }
             }
         }
     }
 }
 
-class SpeedState(val style: SpeedStyle, val blocked: Boolean, val allow: () -> Unit, val change: (SpeedStyle) -> Unit)
+class SpeedState(val style: SpeedStyle, val blocked: Boolean, /** Nothing stays behind in the status bar. */ val clear: Boolean, val allow: () -> Unit, val offer: () -> Unit, val change: (SpeedStyle) -> Unit)
 
 /** The settings as they are saved, with Android's question about notifications before it is turned on. */
 @Composable
@@ -78,6 +79,7 @@ fun rememberSpeed(): SpeedState {
     val ctx = LocalContext.current
     var style by remember { mutableStateOf(SpeedStyle.load(ctx)) }
     var blocked by remember { mutableStateOf(false) }
+    var clear by remember { mutableStateOf(SpeedService.hidden(ctx)) }
     fun set(s: SpeedStyle) {
         style = s
         SpeedStyle.save(ctx, s)
@@ -92,11 +94,16 @@ fun rememberSpeed(): SpeedState {
     // It may have been turned off in the notification, or allowed in Android's settings
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         style = SpeedStyle.load(ctx)
+        clear = SpeedService.hidden(ctx)
         val seen = SpeedService.visible(ctx)
         if (seen) blocked = false else if (style.on) blocked = true
         SpeedService.match(ctx)
     }
-    return SpeedState(style, blocked, { ctx.startActivity(notifications(ctx)) }) { s ->
+    val offer = {
+        SpeedService.offer(ctx)
+        ctx.startActivity(SpeedService.settings(ctx))
+    }
+    return SpeedState(style, blocked, clear, { ctx.startActivity(notifications(ctx)) }, offer) { s ->
         if (s.on && !style.on && !SpeedService.visible(ctx)) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else set(s)
     }
 }
@@ -104,7 +111,7 @@ fun rememberSpeed(): SpeedState {
 private fun notifications(ctx: Context) = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
 
 @Composable
-fun SpeedScreen(s: SpeedStyle, blocked: Boolean, onBack: () -> Unit, onAllow: () -> Unit, onChange: (SpeedStyle) -> Unit) {
+fun SpeedScreen(s: SpeedStyle, blocked: Boolean, onBack: () -> Unit, onAllow: () -> Unit, clear: Boolean = false, onClear: () -> Unit = {}, onChange: (SpeedStyle) -> Unit) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back") }
@@ -148,7 +155,15 @@ fun SpeedScreen(s: SpeedStyle, blocked: Boolean, onBack: () -> Unit, onAllow: ()
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Group("Units") { Chips(listOf(false, true), { if (it) "Mbps" else "MB/s" }, { s.bits == it }) { onChange(s.copy(bits = it)) } }
-                    Group("When nothing is loading") { Chips(listOf(false, true), { if (it) "Small dot" else "Show 0" }, { s.dot == it }) { onChange(s.copy(dot = it)) } }
+                    Group("When nothing is loading") { Chips(SpeedIdle.entries, { it.label }, { s.idle == it }) { onChange(s.copy(idle = it)) } }
+                    if (s.idle == SpeedIdle.HIDE) {
+                        Text(
+                            if (clear) "The number and its notification go away, and come back when something loads."
+                            else "Android leaves an empty space where the number was, until you turn off one switch in its settings. The speed keeps working.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!clear && s.on) FilledTonalButton(onClick = onClear) { Text("Remove the empty space") }
+                    }
                     Group("Update every") { Chips(listOf(1, 2, 5), { "$it sec" }, { s.seconds == it }) { onChange(s.copy(seconds = it)) } }
                 }
             }
@@ -173,15 +188,15 @@ fun SpeedPreview(s: SpeedStyle, modifier: Modifier = Modifier) = Column(modifier
         SpeedShow.UP -> Example(sign(840_000, true), s.font, "while uploading")
         SpeedShow.TOTAL -> Example(sign(1_284_000, false), s.font, "while loading")
     }
-    Example(if (s.dot) null else sign(0, false), s.font, "when nothing is loading")
+    Example(when (s.idle) { SpeedIdle.HIDE -> SpeedSign.NOTHING; SpeedIdle.ZERO -> sign(0, false); SpeedIdle.DOT -> SpeedSign.DOT }, s.font, "when nothing is loading")
 }
 
 @Composable
-private fun Example(sign: SpeedSign?, font: WidgetFont?, words: String) {
+private fun Example(sign: SpeedSign, font: WidgetFont?, words: String) {
     val ctx = LocalContext.current
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("3:22", style = MaterialTheme.typography.titleSmall, color = Color.White, fontFamily = remember { FontFamily(PhoneFont.typeface()) })
-        Image(remember(sign, font) { SpeedIcon.draw(ctx, sign, font).asImageBitmap() }, sign?.text?.toString() ?: "A small dot", Modifier.size(24.dp))
+        Image(remember(sign, font) { SpeedIcon.draw(ctx, sign, font).asImageBitmap() }, if (sign == SpeedSign.NOTHING) "Nothing" else if (sign == SpeedSign.DOT) "A small dot" else sign.text.toString(), Modifier.size(24.dp))
         Text(words, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB4C8CD))
     }
 }

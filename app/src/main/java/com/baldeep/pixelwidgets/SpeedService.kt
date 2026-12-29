@@ -59,14 +59,14 @@ object PhoneFont {
 
 /** The number as an icon. Android shows only its shape, in white or black as the status bar needs. */
 object SpeedIcon {
-    /** [sign] is null for the dot. */
-    fun draw(ctx: Context, sign: SpeedSign?, font: WidgetFont? = null): Bitmap {
+    fun draw(ctx: Context, sign: SpeedSign, font: WidgetFont? = null): Bitmap {
         // Android gives an icon 24 dp
         val size = (24 * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(24)
         val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        if (sign == SpeedSign.NOTHING) return b
         val c = Canvas(b)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = font?.let { ctx.resources.getFont(it.fonts[2]) } ?: PhoneFont.typeface() }
-        if (sign == null) {
+        if (sign == SpeedSign.DOT) {
             c.drawCircle(size / 2f, size / 2f, size * 0.14f, p)
             return b
         }
@@ -108,6 +108,10 @@ class SpeedService : Service() {
     private var style = SpeedStyle()
     private var shown: Any? = null
     private val turn = SpeedTurn()
+    private val quiet = SpeedQuiet()
+    private var sign = SpeedSign.NOTHING
+    /** Whether the service stands on a notification of its own, so that the speed's can go away. */
+    private var split = false
     private var savedAt = 0L
 
     private class Net(var name: String? = null, var mobile: Boolean = false)
@@ -116,13 +120,18 @@ class SpeedService : Service() {
         override fun run() {
             measure()
             meter.reading().let { turn.see(it.down, it.up) }
+            look()
             post(false)
             hand.postDelayed(this, style.seconds * 1000L)
         }
     }
 
     private val screen = object : BroadcastReceiver() {
-        override fun onReceive(ctx: Context, intent: Intent) = if (intent.action == Intent.ACTION_SCREEN_ON) wake() else sleep()
+        override fun onReceive(ctx: Context, intent: Intent) = when (intent.action) {
+            Intent.ACTION_SCREEN_ON -> wake()
+            Intent.ACTION_SCREEN_OFF -> sleep()
+            else -> stand(hidden(ctx))
+        }
     }
 
     private val watch = object : ConnectivityManager.NetworkCallback() {
@@ -139,6 +148,7 @@ class SpeedService : Service() {
         if (key != COUNT) hand.post {
             val old = style.seconds
             style = SpeedStyle.load(this)
+            look()
             post(false)
             if (style.seconds != old && hand.hasCallbacks(tick)) wake()
         }
@@ -154,7 +164,9 @@ class SpeedService : Service() {
         hand = Handler(thread.looper)
         channel(this)
         try {
-            startForeground(ID, build(meter.reading()), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            split = hidden(this)
+            look()
+            front()
         } catch (e: IllegalStateException) {
             // Android may refuse a start from the background. The next look into the app starts it again.
             Log.w("Speed", "not allowed to start now", e)
@@ -163,9 +175,9 @@ class SpeedService : Service() {
         }
         // The default request leaves out a VPN, whose bytes also go through Wi-Fi or mobile data
         getSystemService(ConnectivityManager::class.java).registerNetworkCallback(NetworkRequest.Builder().build(), watch, hand)
-        registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }, null, hand, Context.RECEIVER_NOT_EXPORTED)
+        registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED) }, null, hand, Context.RECEIVER_NOT_EXPORTED)
         SpeedStyle.prefs(this).registerOnSharedPreferenceChangeListener(changed)
-        running = true
+        live = this
         hand.post { if (getSystemService(PowerManager::class.java).isInteractive) wake() }
     }
 
@@ -176,13 +188,15 @@ class SpeedService : Service() {
     }
 
     override fun onDestroy() {
-        if (running) {
-            running = false
+        if (live === this) {
+            live = null
+            getSystemService(NotificationManager::class.java).cancel(APART)
             SpeedStyle.prefs(this).unregisterOnSharedPreferenceChangeListener(changed)
             unregisterReceiver(screen)
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(watch)
             hand.removeCallbacksAndMessages(null)
             hand.post {
+                getSystemService(NotificationManager::class.java).cancel(APART)
                 measure()
                 // Turned off, the bytes until it is turned on again are not counted
                 if (SpeedStyle.load(this).on) keep() else SpeedStyle.prefs(this).edit().remove(COUNT).apply()
@@ -202,6 +216,8 @@ class SpeedService : Service() {
         hand.removeCallbacks(tick)
         measure()
         keep()
+        // The switch was offered, but not turned
+        if (split) stand(hidden(this))
     }
 
     private fun keep() {
@@ -224,35 +240,95 @@ class SpeedService : Service() {
     private fun post(always: Boolean) {
         val r = meter.reading()
         // To draw the same again would only cost battery
-        val now = listOf(icon(r), style.font, SpeedText.of(r.down, style.bits), SpeedText.of(r.up, style.bits), SpeedText.size(r.wifi), SpeedText.size(r.mobile))
+        val now = listOf(sign, style.font, SpeedText.of(r.down, style.bits), SpeedText.of(r.up, style.bits), SpeedText.size(r.wifi), SpeedText.size(r.mobile))
         if (!always && now == shown) return
         shown = now
-        getSystemService(NotificationManager::class.java).notify(ID, build(r))
+        getSystemService(NotificationManager::class.java).let {
+            if (!split) it.notify(ID, build(r))
+            else if (sign == SpeedSign.NOTHING) it.cancel(APART)
+            else it.notify(APART, build(r))
+        }
     }
 
-    /** Null for the dot. */
-    private fun icon(r: SpeedReading): SpeedSign? {
+    private fun front() = if (split) startForeground(KEEP_ID, keeper(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    else startForeground(ID, build(meter.reading()), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+
+    /** Moves the service to a notification of its own, or back to the speed's. */
+    private fun stand(apart: Boolean) {
+        if (split == apart) return
+        split = apart
+        try {
+            front()
+        } catch (e: IllegalStateException) {
+            Log.w("Speed", "not allowed to change now", e)
+            split = !apart
+            return
+        }
+        if (!split) getSystemService(NotificationManager::class.java).cancel(APART)
+        post(true)
+    }
+
+    /** Decides what the icon says. */
+    private fun look() {
+        val r = meter.reading()
+        val smart = style.show == SpeedShow.SMART
         val n = when (style.show) {
             SpeedShow.SMART -> if (turn.up) r.up else r.down
             SpeedShow.DOWN -> r.down
             SpeedShow.UP -> r.up
             SpeedShow.TOTAL -> r.down + r.up
         }
-        val smart = style.show == SpeedShow.SMART
-        return if (style.dot && n < QUIET) null else SpeedSign(SpeedText.of(n, style.bits, smart), turn.up.takeIf { smart })
+        val still = quiet.see(n, SystemClock.elapsedRealtime())
+        sign = when {
+            still && style.idle == SpeedIdle.HIDE -> SpeedSign.NOTHING
+            still && style.idle == SpeedIdle.DOT -> SpeedSign.DOT
+            else -> SpeedSign(SpeedText.of(n, style.bits, smart), turn.up.takeIf { smart })
+        }
     }
 
-    private fun build(r: SpeedReading) = notification(this, r, icon(r), style)
+    private fun build(r: SpeedReading) = notification(this, r, sign, style)
 
     companion object {
         const val CHANNEL = "speed"
         const val OFF = "off"
         const val COUNT = "count"
+        /** The speed's notification while the service stands on it, the service's own, and the speed's beside that. */
         private const val ID = 41
-        /** Phones chat a little all the time. */
-        const val QUIET = 5_000L
-        @Volatile var running = false
-            private set
+        private const val KEEP_ID = 43
+        private const val APART = 44
+        /**
+         * Android ties a running service to a notification that the app can't take away, so while nothing is loading an
+         * empty space stays in the status bar. Only the person can turn that notification off, in Android's settings. So
+         * the service gets one of its own, in this channel, and the speed's is then free to come and go.
+         */
+        const val KEEP = "keep"
+        @Volatile private var live: SpeedService? = null
+        val running get() = live != null
+
+        fun hidden(ctx: Context) =
+            ctx.getSystemService(NotificationManager::class.java).getNotificationChannel(KEEP)?.importance == NotificationManager.IMPORTANCE_NONE
+
+        /** Android turns the channel on again unless it was turned off after its notification was shown, so that comes first. */
+        fun offer(ctx: Context) {
+            ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(KEEP, "Empty space in the status bar", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Turn this off, and the speed leaves nothing behind while nothing is loading. It keeps working."
+                    setShowBadge(false)
+                },
+            )
+            live?.let { s -> s.hand.post { s.stand(true) } }
+        }
+
+        private fun keeper(ctx: Context) = Notification.Builder(ctx, KEEP)
+            .setSmallIcon(Icon.createWithBitmap(SpeedIcon.draw(ctx, SpeedSign.NOTHING)))
+            .setContentTitle("Turn off \"Empty space in the status bar\"")
+            .setContentIntent(PendingIntent.getActivity(ctx, 43, settings(ctx), PendingIntent.FLAG_IMMUTABLE))
+            .setOngoing(true).setShowWhen(false).setVisibility(Notification.VISIBILITY_SECRET)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+
+        fun settings(ctx: Context): Intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, KEEP)
 
         fun channel(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
             // Low makes no sound, and still has an icon in the status bar
@@ -266,7 +342,7 @@ class SpeedService : Service() {
         fun match(ctx: Context) {
             val i = Intent(ctx, SpeedService::class.java)
             if (!SpeedStyle.load(ctx).on) ctx.stopService(i)
-            else if (!running) try {
+            else live?.let { s -> s.hand.post { s.stand(hidden(ctx)) } } ?: try {
                 ctx.startForegroundService(i)
             } catch (e: IllegalStateException) {
                 Log.w("Speed", "not allowed to start now", e)
@@ -279,7 +355,7 @@ class SpeedService : Service() {
             return m.areNotificationsEnabled() && m.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
         }
 
-        fun notification(ctx: Context, r: SpeedReading, icon: SpeedSign?, style: SpeedStyle): Notification {
+        fun notification(ctx: Context, r: SpeedReading, icon: SpeedSign, style: SpeedStyle): Notification {
             val bits = style.bits
             val down = SpeedText.of(r.down, bits).toString()
             val up = SpeedText.of(r.up, bits).toString()
@@ -303,8 +379,9 @@ class SpeedService : Service() {
             val off = PendingIntent.getService(ctx, 42, Intent(ctx, SpeedService::class.java).setAction(OFF), PendingIntent.FLAG_IMMUTABLE)
             return Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(Icon.createWithBitmap(SpeedIcon.draw(ctx, icon, style.font)))
-                .setContentTitle("Network speed")
-                .setContentText("Down $down · Up $up")
+                // A title and no text: Android then gives it a single line, and leaves out the app's name
+                .setContentTitle("↓ $down  ↑ $up")
+                .setSubText("${SpeedText.size(r.wifi + r.mobile)} today")
                 .setStyle(Notification.DecoratedCustomViewStyle())
                 .setCustomBigContentView(big)
                 .setContentIntent(open)
