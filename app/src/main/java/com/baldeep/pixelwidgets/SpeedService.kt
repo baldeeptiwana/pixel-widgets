@@ -190,13 +190,13 @@ class SpeedService : Service() {
     override fun onDestroy() {
         if (live === this) {
             live = null
-            getSystemService(NotificationManager::class.java).cancel(APART)
             SpeedStyle.prefs(this).unregisterOnSharedPreferenceChangeListener(changed)
             unregisterReceiver(screen)
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(watch)
             hand.removeCallbacksAndMessages(null)
             hand.post {
-                getSystemService(NotificationManager::class.java).cancel(APART)
+                // Here, after the last step, which may have shown it anew while Android was taking it away
+                getSystemService(NotificationManager::class.java).let { it.cancel(ID); it.cancel(APART) }
                 measure()
                 // Turned off, the bytes until it is turned on again are not counted
                 if (SpeedStyle.load(this).on) keep() else SpeedStyle.prefs(this).edit().remove(COUNT).apply()
@@ -264,7 +264,7 @@ class SpeedService : Service() {
             split = !apart
             return
         }
-        if (!split) getSystemService(NotificationManager::class.java).cancel(APART)
+        getSystemService(NotificationManager::class.java).cancel(if (split) ID else APART)
         post(true)
     }
 

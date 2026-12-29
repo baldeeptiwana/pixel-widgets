@@ -229,6 +229,8 @@ class SpeedTest {
         val first = service().create().startCommand(0, 1)
         assertEquals(SpeedService.CHANNEL, shadowOf(first.get()).lastForegroundNotification.channelId)
         first.destroy()
+        (SpeedService::class.java.getDeclaredField("thread").apply { isAccessible = true }.get(first.get()) as Thread).join(5000)
+        assertEquals("nothing stays behind", 0, m.activeNotifications.size)
 
         m.createNotificationChannel(NotificationChannel(SpeedService.KEEP, "x", NotificationManager.IMPORTANCE_NONE))
         assertTrue(SpeedService.hidden(ctx))
