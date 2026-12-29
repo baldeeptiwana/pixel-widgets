@@ -103,5 +103,7 @@
         </receiver>
         <receiver android:name=".RefreshReceiver" android:exported="false" />
         <receiver android:name=".UpdateReceiver" android:exported="false" />
+        <!-- Told by Android which widget came of "Add", to give it its settings from a backup -->
+        <receiver android:name=".PinnedReceiver" android:exported="false" />
     </application>
 </manifest>
