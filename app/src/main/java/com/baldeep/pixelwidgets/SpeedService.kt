@@ -99,6 +99,12 @@ object SpeedIcon {
     }
 }
 
+enum class SpeedBlock(val title: String, val words: String, val short: String) {
+    APP("Notifications are off", "The speed is a notification, so Android hides it until you allow notifications for this app.", "Notifications are off for this app"),
+    CHANNEL("The number is switched off", "In this app's notification settings, \"Network speed\" is off. Turn it on to see the number.", "Switched off in the notification settings"),
+    SILENT("The number is set to silent", "Android can leave silent notifications out of the status bar. Set \"Network speed\" to Default. It still makes no sound.", "Set to silent, so it may not show"),
+}
+
 /** Reads the speed while the screen is on, and shows it as a notification that stays. */
 class SpeedService : Service() {
     private val thread = HandlerThread("speed")
@@ -130,7 +136,11 @@ class SpeedService : Service() {
         override fun onReceive(ctx: Context, intent: Intent) = when (intent.action) {
             Intent.ACTION_SCREEN_ON -> wake()
             Intent.ACTION_SCREEN_OFF -> sleep()
-            else -> stand(hidden(ctx))
+            else -> {
+                stand(hidden(ctx))
+                // Android took it away while notifications were off
+                post(true)
+            }
         }
     }
 
@@ -175,7 +185,7 @@ class SpeedService : Service() {
         }
         // The default request leaves out a VPN, whose bytes also go through Wi-Fi or mobile data
         getSystemService(ConnectivityManager::class.java).registerNetworkCallback(NetworkRequest.Builder().build(), watch, hand)
-        registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED) }, null, hand, Context.RECEIVER_NOT_EXPORTED)
+        registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED); addAction(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED) }, null, hand, Context.RECEIVER_NOT_EXPORTED)
         SpeedStyle.prefs(this).registerOnSharedPreferenceChangeListener(changed)
         live = this
         hand.post { if (getSystemService(PowerManager::class.java).isInteractive) wake() }
@@ -278,7 +288,7 @@ class SpeedService : Service() {
             SpeedShow.UP -> r.up
             SpeedShow.TOTAL -> r.down + r.up
         }
-        val still = quiet.see(n, SystemClock.elapsedRealtime())
+        val still = quiet.see(n, SystemClock.elapsedRealtime()) && !watched
         sign = when {
             still && style.idle == SpeedIdle.HIDE -> SpeedSign.NOTHING
             still && style.idle == SpeedIdle.DOT -> SpeedSign.DOT
@@ -289,7 +299,13 @@ class SpeedService : Service() {
     private fun build(r: SpeedReading) = notification(this, r, sign, style)
 
     companion object {
-        const val CHANNEL = "speed"
+        /**
+         * Of normal importance, without a sound. Android can keep the icons of silent notifications out of the status bar,
+         * and from Android 17 QPR2 that is said to be how a Pixel starts out.
+         */
+        const val CHANNEL = "speed-shown"
+        /** Until 1.27, silent. An app can't raise a channel that exists. */
+        const val OLD = "speed"
         const val OFF = "off"
         const val COUNT = "count"
         /** The speed's notification while the service stands on it, the service's own, and the speed's beside that. */
@@ -300,59 +316,88 @@ class SpeedService : Service() {
          * Android ties a running service to a notification that the app can't take away, so while nothing is loading an
          * empty space stays in the status bar. Only the person can turn that notification off, in Android's settings. So
          * the service gets one of its own, in this channel, and the speed's is then free to come and go.
+         *
+         * Until then the speed's own moves here while nothing is loading. This channel is silent, so where Android hides
+         * silent icons, no empty space is left either.
          */
         const val KEEP = "keep"
+        const val KEEP_NAME = "When nothing is loading"
         @Volatile private var live: SpeedService? = null
         val running get() = live != null
+        /** While its options are open, the number stays, so that it can be looked for. */
+        @Volatile private var watched = false
+
+        fun watch(yes: Boolean) {
+            watched = yes
+            live?.let { s -> s.hand.post { s.look(); s.post(false) } }
+        }
 
         fun hidden(ctx: Context) =
             ctx.getSystemService(NotificationManager::class.java).getNotificationChannel(KEEP)?.importance == NotificationManager.IMPORTANCE_NONE
 
         /** Android turns the channel on again unless it was turned off after its notification was shown, so that comes first. */
         fun offer(ctx: Context) {
-            ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(KEEP, "Empty space in the status bar", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Turn this off, and the speed leaves nothing behind while nothing is loading. It keeps working."
-                    setShowBadge(false)
-                },
-            )
+            channel(ctx)
             live?.let { s -> s.hand.post { s.stand(true) } }
         }
 
         private fun keeper(ctx: Context) = Notification.Builder(ctx, KEEP)
             .setSmallIcon(Icon.createWithBitmap(SpeedIcon.draw(ctx, SpeedSign.NOTHING)))
-            .setContentTitle("Turn off \"Empty space in the status bar\"")
+            .setContentTitle("Turn off \"$KEEP_NAME\"")
             .setContentIntent(PendingIntent.getActivity(ctx, 43, settings(ctx), PendingIntent.FLAG_IMMUTABLE))
             .setOngoing(true).setShowWhen(false).setVisibility(Notification.VISIBILITY_SECRET)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
 
-        fun settings(ctx: Context): Intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-            .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, KEEP)
+        fun settings(ctx: Context, channel: String = KEEP): Intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, channel)
 
-        fun channel(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            // Low makes no sound, and still has an icon in the status bar
-            NotificationChannel(CHANNEL, "Network speed", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "The speed in the status bar"
-                setShowBadge(false)
-            },
-        )
+        fun channel(ctx: Context) {
+            val m = ctx.getSystemService(NotificationManager::class.java)
+            val old = m.getNotificationChannel(OLD)
+            // Turned off by hand, it stays off, and the options say so
+            val level = if (old?.importance == NotificationManager.IMPORTANCE_NONE) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_DEFAULT
+            m.createNotificationChannel(
+                NotificationChannel(CHANNEL, "Network speed", level).apply {
+                    description = "The speed in the status bar. It makes no sound."
+                    setSound(null, null)
+                    enableVibration(false)
+                    enableLights(false)
+                    setShowBadge(false)
+                },
+            )
+            m.createNotificationChannel(
+                NotificationChannel(KEEP, KEEP_NAME, NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Turn this off, and the speed leaves nothing behind while nothing is loading. It keeps working."
+                    setShowBadge(false)
+                },
+            )
+            // Android refuses while a running service still stands on it
+            if (old != null) try { m.deleteNotificationChannel(OLD) } catch (e: SecurityException) { Log.w("Speed", "the old channel is in use", e) }
+        }
 
         /** Starts or ends it, as the settings say. */
         fun match(ctx: Context) {
             val i = Intent(ctx, SpeedService::class.java)
             if (!SpeedStyle.load(ctx).on) ctx.stopService(i)
-            else live?.let { s -> s.hand.post { s.stand(hidden(ctx)) } } ?: try {
+            else live?.let { s -> s.hand.post { s.stand(hidden(ctx)); s.post(true) } } ?: try {
                 ctx.startForegroundService(i)
             } catch (e: IllegalStateException) {
                 Log.w("Speed", "not allowed to start now", e)
             }
         }
 
-        /** Whether Android would show it at all. */
-        fun visible(ctx: Context): Boolean {
+        /** What keeps the number out of the status bar, as far as an app can tell. */
+        fun block(ctx: Context): SpeedBlock? {
             val m = ctx.getSystemService(NotificationManager::class.java)
-            return m.areNotificationsEnabled() && m.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+            if (m.getNotificationChannel(OLD) != null) channel(ctx)
+            val level = m.getNotificationChannel(CHANNEL)?.importance ?: NotificationManager.IMPORTANCE_DEFAULT
+            return when {
+                !m.areNotificationsEnabled() -> SpeedBlock.APP
+                level == NotificationManager.IMPORTANCE_NONE -> SpeedBlock.CHANNEL
+                level < NotificationManager.IMPORTANCE_DEFAULT -> SpeedBlock.SILENT
+                else -> null
+            }
         }
 
         fun notification(ctx: Context, r: SpeedReading, icon: SpeedSign, style: SpeedStyle): Notification {
@@ -377,7 +422,7 @@ class SpeedService : Service() {
             }
             val open = PendingIntent.getActivity(ctx, 41, Intent(ctx, SpeedActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             val off = PendingIntent.getService(ctx, 42, Intent(ctx, SpeedService::class.java).setAction(OFF), PendingIntent.FLAG_IMMUTABLE)
-            return Notification.Builder(ctx, CHANNEL)
+            return Notification.Builder(ctx, if (icon == SpeedSign.NOTHING) KEEP else CHANNEL)
                 .setSmallIcon(Icon.createWithBitmap(SpeedIcon.draw(ctx, icon, style.font)))
                 // A title and no text: Android then gives it a single line, and leaves out the app's name
                 .setContentTitle("↓ $down  ↑ $up")
@@ -387,7 +432,7 @@ class SpeedService : Service() {
                 .setContentIntent(open)
                 .addAction(Notification.Action.Builder(null, "Turn off", off).build())
                 .addAction(Notification.Action.Builder(null, "Options", open).build())
-                .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+                .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setLocalOnly(true)
                 // Not on the lock screen
                 .setVisibility(Notification.VISIBILITY_SECRET)
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)

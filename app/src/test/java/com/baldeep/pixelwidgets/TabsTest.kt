@@ -152,7 +152,7 @@ class TabsTest {
         }
     }
 
-    private val speed = speedExtra(SpeedStyle(on = true), false, {}, {})
+    private val speed = speedExtra(SpeedStyle(on = true), null, {}, {})
 
     @Test
     fun allWidgets() = screen().let { views(Page.ALL, "all") { AllTab(FitData.sample, it, listOf(speed)) } }

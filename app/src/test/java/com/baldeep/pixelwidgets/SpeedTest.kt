@@ -206,7 +206,10 @@ class SpeedTest {
         val n = shadowOf(s.get()).lastForegroundNotification
         assertTrue(n.flags and Notification.FLAG_ONGOING_EVENT != 0)
         assertEquals(Notification.VISIBILITY_SECRET, n.visibility)
-        assertEquals(NotificationManager.IMPORTANCE_LOW, ctx.getSystemService(NotificationManager::class.java).getNotificationChannel(SpeedService.CHANNEL).importance)
+        val c = ctx.getSystemService(NotificationManager::class.java).getNotificationChannel(SpeedService.CHANNEL)
+        assertEquals("a silent one can be left out of the status bar", NotificationManager.IMPORTANCE_DEFAULT, c.importance)
+        assertNull("and it makes no sound", c.sound)
+        assertFalse(c.shouldVibrate())
         assertEquals(listOf("Turn off", "Options"), n.actions.map { it.title.toString() })
         assertFalse(shadowOf(s.get()).isStoppedBySelf)
 
@@ -227,6 +230,44 @@ class SpeedTest {
         assertFalse("small chatter is nothing", q.see(2_000, 10_000))
         assertTrue(q.see(0, 12_000))
         assertFalse("back at once", q.see(20_000, 14_000))
+    }
+
+    @Test
+    fun theOldSilentChannelMakesWay() {
+        allow()
+        val m = ctx.getSystemService(NotificationManager::class.java)
+        m.createNotificationChannel(NotificationChannel(SpeedService.OLD, "x", NotificationManager.IMPORTANCE_LOW))
+        SpeedService.channel(ctx)
+        assertNull(m.getNotificationChannel(SpeedService.OLD))
+        assertNull(SpeedService.block(ctx))
+        m.deleteNotificationChannel(SpeedService.CHANNEL)
+        m.createNotificationChannel(NotificationChannel(SpeedService.OLD, "x", NotificationManager.IMPORTANCE_NONE))
+        SpeedService.channel(ctx)
+        assertEquals("turned off by hand, it stays off", SpeedBlock.CHANNEL, SpeedService.block(ctx))
+        shadowOf(m).setNotificationsEnabled(false)
+        assertEquals(SpeedBlock.APP, SpeedService.block(ctx))
+    }
+
+    /** While nothing is loading, the line is silent, and with the options open the number stays. */
+    @Test
+    fun theLineIsSilentWhileNothingLoads() {
+        allow()
+        val m = ctx.getSystemService(NotificationManager::class.java)
+        SpeedStyle.save(ctx, SpeedStyle(on = true))
+        val s = service().create().startCommand(0, 1)
+        val hand = SpeedService::class.java.getDeclaredField("hand").apply { isAccessible = true }.get(s.get()) as Handler
+        fun now() = m.activeNotifications.single().notification.channelId
+        shadowOf(hand.looper).idle()
+        assertEquals(SpeedService.CHANNEL, now())
+        shadowOf(hand.looper).idleFor(Duration.ofSeconds(10))
+        assertEquals(SpeedService.KEEP, now())
+        SpeedService.watch(true)
+        shadowOf(hand.looper).idle()
+        assertEquals(SpeedService.CHANNEL, now())
+        SpeedService.watch(false)
+        shadowOf(hand.looper).idle()
+        assertEquals(SpeedService.KEEP, now())
+        s.destroy()
     }
 
     /** With the service's own channel turned off, the speed's notification can go away. */
@@ -267,8 +308,8 @@ class SpeedTest {
 
     @Test
     fun pictures() {
-        captureRoboImage("build/pictures/speed-options.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(on = true), false, {}, {}) {} } } }
-        captureRoboImage("build/pictures/speed-blocked.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(show = SpeedShow.UP, bits = true, idle = SpeedIdle.DOT, seconds = 5, font = WidgetFont.FREDOKA), true, {}, {}) {} } } }
+        captureRoboImage("build/pictures/speed-options.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(on = true), null, {}, {}) {} } } }
+        captureRoboImage("build/pictures/speed-blocked.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(show = SpeedShow.UP, bits = true, idle = SpeedIdle.DOT, seconds = 5, font = WidgetFont.FREDOKA), SpeedBlock.APP, {}, {}) {} } } }
         captureRoboImage("build/pictures/speed-icons.png") {
             val c = LocalContext.current
             Row(Modifier.background(androidx.compose.ui.graphics.Color(0xFF14303A)).padding(12.dp)) {

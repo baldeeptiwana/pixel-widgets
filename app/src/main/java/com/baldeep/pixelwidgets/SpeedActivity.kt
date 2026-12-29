@@ -1,6 +1,7 @@
 package com.baldeep.pixelwidgets
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +57,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 
 /** The settings of the speed in the status bar. */
 class SpeedActivity : ComponentActivity() {
@@ -65,21 +69,25 @@ class SpeedActivity : ComponentActivity() {
                 BarColors()
                 Surface(Modifier.fillMaxSize()) {
                     val state = rememberSpeed()
-                    SpeedScreen(state.style, state.blocked, onBack = { toFirstScreen() }, onAllow = state.allow, clear = state.clear, onClear = state.offer, onChange = state.change)
+                    LifecycleResumeEffect(Unit) {
+                        SpeedService.watch(true)
+                        onPauseOrDispose { SpeedService.watch(false) }
+                    }
+                    SpeedScreen(state.style, state.blocked, onBack = { toFirstScreen() }, onAllow = state.allow, clear = state.clear, onClear = state.offer, onLook = { toStatusBar(this) }, onChange = state.change)
                 }
             }
         }
     }
 }
 
-class SpeedState(val style: SpeedStyle, val blocked: Boolean, /** Nothing stays behind in the status bar. */ val clear: Boolean, val allow: () -> Unit, val offer: () -> Unit, val change: (SpeedStyle) -> Unit)
+class SpeedState(val style: SpeedStyle, val blocked: SpeedBlock?, /** Nothing stays behind in the status bar. */ val clear: Boolean, val allow: () -> Unit, val offer: () -> Unit, val change: (SpeedStyle) -> Unit)
 
 /** The settings as they are saved, with Android's question about notifications before it is turned on. */
 @Composable
 fun rememberSpeed(): SpeedState {
     val ctx = LocalContext.current
     var style by remember { mutableStateOf(SpeedStyle.load(ctx)) }
-    var blocked by remember { mutableStateOf(false) }
+    var blocked by remember { mutableStateOf<SpeedBlock?>(null) }
     var clear by remember { mutableStateOf(SpeedService.hidden(ctx)) }
     fun set(s: SpeedStyle) {
         style = s
@@ -87,32 +95,46 @@ fun rememberSpeed(): SpeedState {
         SpeedService.match(ctx)
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        if (yes && SpeedService.visible(ctx)) {
-            blocked = false
-            set(style.copy(on = true))
-        } else blocked = true
+        blocked = SpeedService.block(ctx)
+        if (yes && blocked.let { it == null || it == SpeedBlock.SILENT }) set(style.copy(on = true))
     }
     // It may have been turned off in the notification, or allowed in Android's settings
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         style = SpeedStyle.load(ctx)
         clear = SpeedService.hidden(ctx)
-        val seen = SpeedService.visible(ctx)
-        if (seen) blocked = false else if (style.on) blocked = true
+        val now = SpeedService.block(ctx)
+        // Before it is turned on, there is nothing to complain about
+        if (now == null || style.on || blocked != null) blocked = now
         SpeedService.match(ctx)
     }
     val offer = {
         SpeedService.offer(ctx)
         ctx.startActivity(SpeedService.settings(ctx))
     }
-    return SpeedState(style, blocked, clear, { ctx.startActivity(notifications(ctx)) }, offer) { s ->
-        if (s.on && !style.on && !SpeedService.visible(ctx)) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else set(s)
+    return SpeedState(style, blocked, clear, { ctx.startActivity(if (blocked == SpeedBlock.APP) notifications(ctx) else SpeedService.settings(ctx, SpeedService.CHANNEL)) }, offer) { s ->
+        if (s.on && !style.on && SpeedService.block(ctx).let { it != null && it != SpeedBlock.SILENT }) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else set(s)
     }
 }
 
 private fun notifications(ctx: Context) = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
 
+/** Android's page about notifications, which leads to the one about the status bar. */
+private fun toStatusBar(ctx: Context) = try {
+    ctx.startActivity(Intent("android.settings.NOTIFICATION_SETTINGS"))
+} catch (e: ActivityNotFoundException) {
+    ctx.startActivity(Intent(Settings.ACTION_SETTINGS))
+}
+
 @Composable
-fun SpeedScreen(s: SpeedStyle, blocked: Boolean, onBack: () -> Unit, onAllow: () -> Unit, clear: Boolean = false, onClear: () -> Unit = {}, onChange: (SpeedStyle) -> Unit) {
+fun SpeedScreen(s: SpeedStyle, blocked: SpeedBlock?, onBack: () -> Unit, onAllow: () -> Unit, clear: Boolean = false, onClear: () -> Unit = {}, onLook: () -> Unit = {}, onChange: (SpeedStyle) -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Turn off one switch") },
+        text = { Text("Android opens next. Turn off only \"${SpeedService.KEEP_NAME}\", then come back. Leave the app's other notifications on, or the number goes away too.") },
+        confirmButton = { TextButton(onClick = { asking = false; onClear() }) { Text("Open settings") } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+    )
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back") }
@@ -128,11 +150,18 @@ fun SpeedScreen(s: SpeedStyle, blocked: Boolean, onBack: () -> Unit, onAllow: ()
                     Switch(s.on, { onChange(s.copy(on = it)) }, Modifier.semantics { contentDescription = "Show in the status bar" })
                 }
             }
-            if (blocked) Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            if (blocked != null) Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Notifications are off", style = MaterialTheme.typography.titleMedium)
-                    Text("The speed is a notification, so Android hides it until you allow notifications for this app.", style = MaterialTheme.typography.bodyMedium)
+                    Text(blocked.title, style = MaterialTheme.typography.titleMedium)
+                    Text(blocked.words, style = MaterialTheme.typography.bodyMedium)
                     Button(onClick = onAllow) { Text("Open settings") }
+                }
+            }
+            else if (s.on) Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Look at the top of your screen", style = MaterialTheme.typography.titleMedium)
+                    Text("While this page is open the number always shows, even at 0. If you don't see it, find Status bar in Android's notification settings, and make sure Notification icons isn't set to None.", style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = onLook) { Text("I don't see it") }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -160,10 +189,10 @@ fun SpeedScreen(s: SpeedStyle, blocked: Boolean, onBack: () -> Unit, onAllow: ()
                     if (s.idle == SpeedIdle.HIDE) {
                         Text(
                             if (clear) "The number and its notification go away, and come back when something loads."
-                            else "Android leaves an empty space where the number was, until you turn off one switch in its settings. The speed keeps working.",
+                            else "The number goes away, but its line stays when you swipe down, and Android may leave an empty space at the top. One switch in Android's settings removes both.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (!clear && s.on) FilledTonalButton(onClick = onClear) { Text("Remove the empty space") }
+                        if (!clear && s.on) FilledTonalButton(onClick = { asking = true }) { Text("Remove what is left") }
                     }
                     Group("Update every") { Chips(listOf(1, 2, 5), { "$it sec" }, { s.seconds == it }) { onChange(s.copy(seconds = it)) } }
                 }
@@ -184,8 +213,8 @@ fun speedExtra(): Extra {
     return speedExtra(state.style, state.blocked, { state.change(state.style.copy(on = it)) }) { ctx.startActivity(Intent(ctx, SpeedActivity::class.java)) }
 }
 
-fun speedExtra(s: SpeedStyle, blocked: Boolean, flip: (Boolean) -> Unit, open: () -> Unit) = Extra(
-    "Network speed", if (blocked) "Notifications are off for this app" else "Your internet speed, in the status bar", R.drawable.ic_speed, s.on, flip, open,
+fun speedExtra(s: SpeedStyle, blocked: SpeedBlock?, flip: (Boolean) -> Unit, open: () -> Unit) = Extra(
+    "Network speed", blocked?.short ?: "Your internet speed, in the status bar", R.drawable.ic_speed, s.on, flip, open,
 ) {
     val ctx = LocalContext.current
     Row(
