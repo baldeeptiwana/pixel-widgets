@@ -105,15 +105,21 @@ class TabsTest {
 
     private fun shoot(name: String) = ui.onRoot().captureRoboImage("build/pictures/$name.png")
 
-    private fun frames(n: Int = 40) = repeat(n) {
-        ui.mainClock.advanceTimeByFrame()
-        shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
+    /** Moves the clock on until [done], however slow the machine is. */
+    private fun framesUntil(what: String, done: () -> Boolean) {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (!done()) {
+            assertTrue("Waited too long: $what", System.nanoTime() < end)
+            ui.mainClock.advanceTimeByFrame()
+            shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
+            Thread.sleep(2)
+        }
     }
 
     /** What stands in the open dialog. */
     private fun inDialog(): List<SemanticsNode> {
         fun roots(v: View): List<RootForTest> = listOfNotNull(v as? RootForTest) + ((v as? ViewGroup)?.children?.flatMap { roots(it) }?.toList() ?: emptyList())
-        return roots(ShadowDialog.getLatestDialog().window!!.decorView).flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true) }
+        return roots(ShadowDialog.getLatestDialog()?.window?.decorView ?: return emptyList()).flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true) }
     }
 
     /**
@@ -121,16 +127,16 @@ class TabsTest {
      * Robolectric, so the clock is moved by hand and the dialog's own actions are called.
      */
     private fun rename(name: String) {
+        fun field() = inDialog().singleOrNull { SemanticsActions.SetText in it.config }
+        fun save() = inDialog().singleOrNull { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "Save" } }
         ui.mainClock.autoAdvance = false
         ui.onNodeWithText("Rename").performClick()
-        frames()
-        inDialog().single { SemanticsActions.SetText in it.config }.config[SemanticsActions.SetText].action!!(AnnotatedString(name))
-        frames()
-        val save = inDialog().single { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "Save" } }
-        assertTrue(SemanticsProperties.Disabled !in save.config)
-        save.config[SemanticsActions.OnClick].action!!()
-        frames()
-        assertTrue(!ShadowDialog.getLatestDialog().isShowing)
+        framesUntil("the dialog opens") { field() != null && save() != null }
+        field()!!.config[SemanticsActions.SetText].action!!(AnnotatedString(name))
+        framesUntil("the name is in the field") { field()?.config?.getOrNull(SemanticsProperties.EditableText)?.text == name }
+        assertTrue(SemanticsProperties.Disabled !in save()!!.config)
+        save()!!.config[SemanticsActions.OnClick].action!!()
+        framesUntil("the dialog closes") { !ShadowDialog.getLatestDialog().isShowing }
         ui.mainClock.autoAdvance = true
         ui.waitForIdle()
     }
