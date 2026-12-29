@@ -433,6 +433,10 @@ class SpeedService : Service() {
                 .addAction(Notification.Action.Builder(null, "Turn off", off).build())
                 .addAction(Notification.Action.Builder(null, "Options", open).build())
                 .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setLocalOnly(true)
+                // Never a sound or a buzz, whatever its channel says: Android's settings give a channel the phone's usual sound
+                // when it is changed from Silent to Default, and an app can't take that back. This says that a summary
+                // of its group would sound instead, and there is none.
+                .setGroup("speed").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
                 // Not on the lock screen
                 .setVisibility(Notification.VISIBILITY_SECRET)
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)

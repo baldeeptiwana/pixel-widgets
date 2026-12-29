@@ -248,6 +248,18 @@ class SpeedTest {
         assertEquals(SpeedBlock.APP, SpeedService.block(ctx))
     }
 
+    /** The number comes and goes, and Android may have given its channel a sound. */
+    @Test
+    fun itNeverMakesASound() {
+        listOf(SpeedSign(SpeedText.of(84_000, false)), SpeedSign.DOT, SpeedSign.NOTHING).forEach { sign ->
+            val n = SpeedService.notification(ctx, SpeedReading(84_000, 0, 0, 0), sign, SpeedStyle())
+            // What Android asks before it plays a channel's sound
+            assertTrue(Notification::class.java.getMethod("suppressAlertingDueToGrouping").invoke(n) as Boolean)
+            assertTrue(n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            assertNull(n.fullScreenIntent)
+        }
+    }
+
     /** While nothing is loading, the line is silent, and with the options open the number stays. */
     @Test
     fun theLineIsSilentWhileNothingLoads() {
