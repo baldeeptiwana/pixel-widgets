@@ -8,7 +8,7 @@ import org.json.JSONObject
 import kotlin.math.min
 
 /** [all]: what several of them are called. */
-enum class Kind(val title: String, val all: String) { CLOCK("Big clock", "clocks"), FIT("Fitbit today", "Fitbit widgets"), FOLDER("Smart folder", "folders") }
+enum class Kind(val title: String, val all: String) { CLOCK("Big clock", "clocks"), FIT("Fitbit today", "Fitbit widgets"), FOLDER("Smart folder", "folders"), BATTERY("Battery", "battery widgets") }
 
 /** The folder's icons. */
 enum class IconColors(val label: String) {
@@ -147,6 +147,11 @@ data class Style(
     val iconSize: Int = 50,
     val appNames: Boolean = false,
     val plus: Boolean = true,
+    // Battery
+    val batteryLook: BatteryLook = BatteryLook.SUN,
+    /** From this percent down, the battery widget turns red. 0: never. */
+    val lowLevel: Int = 20,
+    val tapBattery: String = Tap.BATTERY,
 ) {
     val city1 get() = City(name1, zone1, lat1, lon1)
     val city2 get() = City(name2, zone2, lat2, lon2)
@@ -188,14 +193,16 @@ data class Style(
         put("showTime", showTime); put("tapClock", tapClock); put("tapSteps", tapSteps); put("tapRest", tapRest)
         put("apps", JSONArray(apps)); put("iconColors", iconColors.name); put("iconBack", iconBack); put("iconFront", iconFront)
         put("iconShape", iconShape.name); put("iconSize", iconSize); put("appNames", appNames); put("plus", plus)
+        put("batteryLook", batteryLook.name); put("lowLevel", lowLevel); put("tapBattery", tapBattery)
     }.toString()
 
     companion object {
         val clock = Style(cardOpacity = 0, ink = Color.WHITE, weight = 2, shadow = true)
         val fit = Style()
         val folder = Style(scheme = Scheme.CUSTOM, customColor = 0xFF1B1A10.toInt(), corner = 28)
+        val battery = Style(scheme = Scheme.CUSTOM, customColor = 0xFF1D1A07.toInt(), weight = 2)
 
-        fun default(kind: Kind) = when (kind) { Kind.CLOCK -> clock; Kind.FIT -> fit; Kind.FOLDER -> folder }
+        fun default(kind: Kind) = when (kind) { Kind.CLOCK -> clock; Kind.FIT -> fit; Kind.FOLDER -> folder; Kind.BATTERY -> battery }
 
         private inline fun <reified T : Enum<T>> pick(name: String, fallback: T): T =
             enumValues<T>().firstOrNull { it.name == name } ?: fallback
@@ -269,6 +276,9 @@ data class Style(
                 iconSize = o.optInt("iconSize", d.iconSize).coerceIn(32, 72),
                 appNames = o.optBoolean("appNames", d.appNames),
                 plus = o.optBoolean("plus", d.plus),
+                batteryLook = pick(o.optString("batteryLook"), d.batteryLook),
+                lowLevel = o.optInt("lowLevel", d.lowLevel).coerceIn(0, 50),
+                tapBattery = o.optString("tapBattery", d.tapBattery),
             ).let { if (o.optInt("version", 1) < 3) it.copy(name1 = it.city1.ownName(), name2 = it.city2.ownName()) else it }
         } catch (e: org.json.JSONException) {
             d
@@ -282,8 +292,10 @@ data class Preset(val label: String, val apply: (Style) -> Style)
 private fun Style.plain() = copy(pillColor = AUTO, accent = AUTO)
 
 fun presets(kind: Kind): List<Preset> = listOfNotNull(
-    if (kind == Kind.FOLDER) Preset("Olive black") { it.copy(scheme = Scheme.CUSTOM, customColor = Style.folder.customColor, cardOpacity = 100, ink = 0, shadow = false).plain() }
+    if (kind == Kind.FOLDER || kind == Kind.BATTERY) Preset("Olive black") { it.copy(scheme = Scheme.CUSTOM, customColor = Style.default(kind).customColor, cardOpacity = 100, ink = 0, shadow = false).plain() }
     else Preset("Day and night") { it.withSky().copy(effects = true, moving = true, drawing = false, dayBar = true) },
+    if (kind == Kind.BATTERY) Preset("Cream on black") { it.copy(scheme = Scheme.CUSTOM, customColor = 0xFF050504.toInt(), cardOpacity = 100, ink = 0, shadow = false).plain() } else null,
+    if (kind == Kind.BATTERY) Preset("Yellow") { it.copy(scheme = Scheme.CUSTOM, customColor = 0xFFFFD447.toInt(), cardOpacity = 100, ink = 0, shadow = false).plain() } else null,
     Preset("Invisible") { it.copy(cardOpacity = 0, pillOpacity = if (kind == Kind.FIT) 0 else it.pillOpacity, ink = Color.WHITE, shadow = true).plain() },
     Preset("Ice cards") { it.copy(scheme = Scheme.ICE, cardOpacity = 100, pillOpacity = 45, ink = 0, shadow = false, corner = 26).plain() },
     Preset("Glass") { it.copy(scheme = Scheme.WHITE, cardOpacity = 22, pillOpacity = 45, ink = Color.WHITE, shadow = true, corner = 28).plain() },
@@ -400,7 +412,7 @@ class Palette(val card: Int, val ink: Int, val soft: Int)
 fun alpha(color: Int, a: Float): Int =
     Color.argb((a * 255).toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
-private fun isLight(c: Int) = Color.luminance(c) > 0.36f
+internal fun isLight(c: Int) = Color.luminance(c) > 0.36f
 
 fun cardColor(ctx: Context, s: Style): Int {
     val night = ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -492,7 +504,7 @@ fun fitPalette(ctx: Context, s: Style): FitPalette {
 /** One block's colors: [fill] over [track], with the icon on a [chip]. */
 class BlockPalette(val track: Int, val fill: Int, val chip: Int, val icon: Int, val text: Int)
 
-private fun toward(c: Int, to: Int, ok: (Float) -> Boolean): Int {
+internal fun toward(c: Int, to: Int, ok: (Float) -> Boolean): Int {
     var t = 0f
     while (t < 1f && !ok(Color.luminance(mix(c, to, t)))) t += 0.04f
     return mix(c, to, min(t, 1f))

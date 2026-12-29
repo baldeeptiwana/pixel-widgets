@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * Draws the time anew at each full minute. The alarm does not wake the phone: while the screen is off nothing
+ * Draws the time anew at each full minute, and the battery if it changed. The alarm does not wake the phone: while the screen is off nothing
  * runs, and Android delivers the waiting alarm as soon as the phone is in use again.
  */
 object Ticker {
@@ -18,7 +18,7 @@ object Ticker {
 
     fun schedule(ctx: Context) {
         val alarms = ctx.getSystemService(AlarmManager::class.java)
-        if (Widgets.ids(ctx, Kind.CLOCK).isEmpty()) return alarms.cancel(intent(ctx))
+        if (Widgets.ids(ctx, Kind.CLOCK).isEmpty() && Widgets.ids(ctx, Kind.BATTERY).isEmpty()) return alarms.cancel(intent(ctx))
         val next = (System.currentTimeMillis() / 60_000 + 1) * 60_000 + 20
         if (alarms.canScheduleExactAlarms()) alarms.setExact(AlarmManager.RTC, next, intent(ctx))
         else alarms.setWindow(AlarmManager.RTC, next, 10_000, intent(ctx))
@@ -63,11 +63,12 @@ object Ticker {
     }
 }
 
-/** Each minute, and when the phone's time or time zone is changed. */
+/** Each minute, and when the phone's time or time zone is changed, or a charger comes or goes. */
 class TickReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         try {
             Ticker.tick(ctx)
+            Battery.tick(ctx)
         } finally {
             Ticker.schedule(ctx)
         }

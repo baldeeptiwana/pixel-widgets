@@ -47,16 +47,17 @@ data class Placed(
         fun about(kind: Kind, s: Style) = when (kind) {
             Kind.CLOCK -> if (s.layout == ClockLayout.SOLO) "Clock, ${s.name1}" else "Clock, ${s.name1} and ${s.name2}"
             Kind.FIT -> "Fitbit, ${s.fitLayout.label.lowercase()}"
+            Kind.BATTERY -> "Battery, ${s.batteryLook.label.lowercase()}"
             Kind.FOLDER -> "Folder, " + if (s.apps.size == 1) "1 app" else "${s.apps.size} apps"
         }
 
         fun trouble(ctx: Context, kind: Kind, s: Style): Trouble? {
-            // Android then stops the work that keeps these two fresh
+            // Android then stops the work that keeps the others fresh
             if (kind != Kind.FOLDER && ctx.getSystemService(ActivityManager::class.java).isBackgroundRestricted)
                 return Trouble("Battery use is set to Restricted, so this widget may stop updating", Fix.APP_INFO)
             return when (kind) {
                 Kind.FIT -> fitTrouble(ctx)
-                Kind.CLOCK -> null
+                Kind.CLOCK, Kind.BATTERY -> null
                 Kind.FOLDER -> s.apps.count { FolderApps.find(ctx, it) == null }.takeIf { it > 0 }?.let {
                     Trouble(if (it == 1) "1 of its apps isn't on this phone" else "$it of its apps aren't on this phone", Fix.EDIT)
                 }

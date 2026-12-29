@@ -87,6 +87,10 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/folder_info" />
         </receiver>
+        <receiver android:name=".BatteryProvider" android:exported="true" android:label="@string/battery_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/battery_info" />
+        </receiver>
         <!-- Lies over the Home screen, to fill the folder -->
         <activity
             android:name=".FolderPanelActivity"
@@ -107,6 +111,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
             </intent-filter>
         </receiver>
         <receiver android:name=".RefreshReceiver" android:exported="false" />

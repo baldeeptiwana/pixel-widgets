@@ -12,12 +12,14 @@ object Tap {
     const val REFRESH = "refresh"
     const val HEALTH = "health"
     const val SETTINGS = "settings"
+    const val BATTERY = "battery"
 
     fun label(ctx: Context, tap: String): String = when (tap) {
         ALARMS -> "Alarms"
         REFRESH -> "Refresh now"
         HEALTH -> "Google Health"
         SETTINGS -> "Pixel Widgets settings"
+        BATTERY -> "Battery settings"
         else -> try {
             val pm = ctx.packageManager
             pm.getApplicationLabel(pm.getApplicationInfo(tap, 0)).toString()
@@ -41,6 +43,7 @@ object Tap {
         val open = when (tap) {
             ALARMS -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
             SETTINGS -> null
+            BATTERY -> Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
             HEALTH -> ctx.packageManager.getLaunchIntentForPackage(Health.GOOGLE_HEALTH)
             else -> ctx.packageManager.getLaunchIntentForPackage(tap)
         }

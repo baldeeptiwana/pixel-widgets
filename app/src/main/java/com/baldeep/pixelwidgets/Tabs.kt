@@ -89,7 +89,7 @@ class Extra(
     val onFlip: (Boolean) -> Unit, val onOpen: () -> Unit, val picture: @Composable () -> Unit,
 )
 
-fun iconOf(kind: Kind) = when (kind) { Kind.CLOCK -> R.drawable.ic_clock; Kind.FIT -> R.drawable.ic_heart; Kind.FOLDER -> R.drawable.ic_folder }
+fun iconOf(kind: Kind) = when (kind) { Kind.CLOCK -> R.drawable.ic_clock; Kind.FIT -> R.drawable.ic_heart; Kind.FOLDER -> R.drawable.ic_folder; Kind.BATTERY -> R.drawable.ic_battery }
 
 /** The tabs at the foot, and [content] above them. A dot marks a tab where something waits for the person. */
 @Composable
@@ -226,6 +226,7 @@ private fun aboutKind(kind: Kind) = when (kind) {
     Kind.CLOCK -> "Two cities with their sky and weather"
     Kind.FIT -> "Steps, heart rate, sleep and more, filling toward your goals"
     Kind.FOLDER -> "Your apps in any size, to scroll through"
+    Kind.BATTERY -> "How much is left and when it runs out, in nine looks"
 }
 
 @Composable
@@ -233,7 +234,7 @@ fun AllTab(data: FitData?, placed: List<Placed>, extras: List<Extra> = emptyList
     val ctx = LocalContext.current
     @Composable
     fun picture(kind: Kind, most: Float) =
-        WidgetPicture(kind, Styles.load(ctx, kind, 0), data ?: FitData.sample, if (kind == Kind.FOLDER) 300f else 330f, if (kind == Kind.CLOCK) 96f else if (kind == Kind.FIT) 92f else 170f, most)
+        WidgetPicture(kind, Styles.load(ctx, kind, 0), data ?: FitData.sample, if (kind == Kind.FOLDER) 300f else 330f, if (kind == Kind.CLOCK) 96f else if (kind == Kind.FIT || kind == Kind.BATTERY) 92f else 170f, most)
     when (shown) {
         Shown.TILES -> {
             Kind.entries.forEach { kind ->
@@ -479,7 +480,7 @@ fun HoldActions(p: Placed, others: Int, data: FitData?, onEdit: () -> Unit, onRe
     }
 }
 
-private fun one(kind: Kind) = when (kind) { Kind.CLOCK -> "clock"; Kind.FIT -> "Fitbit widget"; Kind.FOLDER -> "folder" }
+private fun one(kind: Kind) = when (kind) { Kind.CLOCK -> "clock"; Kind.FIT -> "Fitbit widget"; Kind.FOLDER -> "folder"; Kind.BATTERY -> "battery widget" }
 
 @Composable
 private fun Action(icon: Int, title: String, note: String, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, act: () -> Unit) = Row(

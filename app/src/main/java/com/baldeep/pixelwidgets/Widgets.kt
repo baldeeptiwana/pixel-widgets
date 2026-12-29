@@ -148,6 +148,7 @@ object Widgets {
         Kind.CLOCK -> ClockProvider::class.java
         Kind.FIT -> FitProvider::class.java
         Kind.FOLDER -> FolderProvider::class.java
+        Kind.BATTERY -> BatteryProvider::class.java
     }
 
     fun ids(ctx: Context, kind: Kind): IntArray =
@@ -158,6 +159,7 @@ object Widgets {
             ClockProvider::class.java.name -> Kind.CLOCK
             FitProvider::class.java.name -> Kind.FIT
             FolderProvider::class.java.name -> Kind.FOLDER
+            BatteryProvider::class.java.name -> Kind.BATTERY
             else -> null
         }
 
@@ -172,10 +174,11 @@ object Widgets {
     fun update(ctx: Context, kind: Kind, id: Int) {
         val (w, h) = size(ctx, id)
         val s = Styles.load(ctx, kind, id)
+        if (kind == Kind.BATTERY) return BatteryViews.update(ctx, id, s, w, h)
         val views = when (kind) {
             Kind.CLOCK -> ClockViews.build(ctx, s, w, h)
             Kind.FIT -> FitViews.build(ctx, s, Health.saved(ctx), Health.problem(ctx), w, h)
-            Kind.FOLDER -> FolderViews.build(ctx, id, s, w, h)
+            else -> FolderViews.build(ctx, id, s, w, h)
         }
         AppWidgetManager.getInstance(ctx).updateAppWidget(id, views)
         if (kind == Kind.CLOCK) Ticker.drawnWhole(ctx, id)
@@ -235,6 +238,7 @@ class RefreshReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val app = ctx.applicationContext
         val tap = taps.incrementAndGet()
+        Battery.updateAll(app)
         // Android allows ten seconds in all
         inBackground(9500) {
             Widgets.updateFit(app, "Checking…")
@@ -290,6 +294,7 @@ abstract class BaseProvider(private val kind: Kind) : AppWidgetProvider() {
     override fun onDeleted(ctx: Context, ids: IntArray) {
         Styles.forget(ctx, ids)
         Names.forget(ctx, ids)
+        Battery.forget(ctx, ids)
         Ticker.schedule(ctx)
         if (Kind.entries.all { Widgets.ids(ctx, it).isEmpty() }) WorkManager.getInstance(ctx).cancelUniqueWork("refresh")
     }
@@ -298,3 +303,4 @@ abstract class BaseProvider(private val kind: Kind) : AppWidgetProvider() {
 class ClockProvider : BaseProvider(Kind.CLOCK)
 class FitProvider : BaseProvider(Kind.FIT)
 class FolderProvider : BaseProvider(Kind.FOLDER)
+class BatteryProvider : BaseProvider(Kind.BATTERY)

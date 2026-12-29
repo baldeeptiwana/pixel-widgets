@@ -17,7 +17,7 @@
   <a href="CHANGELOG.md">Version history</a>
 </p>
 
-Pixel Widgets is an Android app with three Home screen widgets and a network speed display for the status bar and a cursor for one-handed use. It is made for Pixel phones, and you can change the colors, font and shape of each widget to match your Home screen.
+Pixel Widgets is an Android app with four Home screen widgets and a network speed display for the status bar and a cursor for one-handed use. It is made for Pixel phones, and you can change the colors, font and shape of each widget to match your Home screen.
 
 ## Widgets
 
@@ -51,6 +51,16 @@ Your apps in a folder of any size, down to one slim column, that you can scroll 
 - Tap the plus to open your apps over the Home screen, then drag them in
 - Icons in your colors, or in their own
 - Your most used apps first when you add some, if you allow Usage access
+
+### Battery
+
+<img src="docs/battery.png" alt="Six looks of the battery widget: a setting sun, hours left, a filled block, a wavy line, a moon and a falling line" width="480">
+
+How much battery is left, and when it runs out by your phone's own estimate.
+
+- Nine looks: a sun that sets, a bar for each hour left, a filled block, a wavy line, a moon, a falling line, plain words, a hundred dots and a clock dial
+- While it charges, the time it will be full
+- Turns red when the battery is low, at the level you choose
 
 ### Network speed
 

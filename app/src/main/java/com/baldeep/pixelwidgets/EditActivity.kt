@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,7 +74,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -149,6 +152,7 @@ private fun tabsOf(kind: Kind) = when (kind) {
     Kind.CLOCK -> listOf("Look", "Clocks", "Weather", "Saved")
     Kind.FIT -> listOf("Look", "Numbers", "Saved")
     Kind.FOLDER -> listOf("Apps", "Look", "Saved")
+    Kind.BATTERY -> listOf("Battery", "Look", "Saved")
 }
 
 /** Settings can be opened from a widget, with no first screen under them, so to close them is not enough. */
@@ -177,16 +181,16 @@ private val pale = Brush.linearGradient(listOf(Color(0xFFF4EFE6), Color(0xFFDDE7
 
 /** The widget itself, made by the same code as on the Home screen, on a stand-in for a wallpaper. */
 @Composable
-fun WidgetPreview(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, ground: Int = 0) {
+fun WidgetPreview(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, ground: Int = 0, power: Power? = null) {
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(listOf(bright, dark, pale)[ground]).padding(horizontal = 12.dp, vertical = 20.dp), contentAlignment = Alignment.Center) {
         // A slim folder is taller than the settings have room for
-        WidgetPicture(kind, style, data, w, h, if (kind == Kind.FOLDER) 230f else h)
+        WidgetPicture(kind, style, data, w, h, if (kind == Kind.FOLDER || kind == Kind.BATTERY) 230f else h, power)
     }
 }
 
-/** The widget alone, no taller than [most] and no wider than there is room. */
+/** [power]: a battery to show in place of the phone's own. The widget alone, no taller than [most] and no wider than there is room. */
 @Composable
-fun WidgetPicture(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, most: Float) {
+fun WidgetPicture(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, most: Float, power: Power? = null) {
     BoxWithConstraints(contentAlignment = Alignment.Center) {
         // Laid out at the widget's true size and then scaled as one picture, so that nothing sits otherwise than on the Home screen
         val k = min(1f, min(maxWidth.value / w, most / h))
@@ -207,6 +211,7 @@ fun WidgetPicture(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, 
                         Kind.CLOCK -> ClockViews.build(box.context, style, w, h)
                         Kind.FIT -> FitViews.build(box.context, style, data, null, w, h)
                         Kind.FOLDER -> FolderViews.build(box.context, 0, style, w, h, sample = true)
+                        Kind.BATTERY -> BatteryViews.build(box.context, style, power ?: Battery.read(box.context), w, h)
                     }
                     box.removeAllViews()
                     box.addView(views.apply(box.context, box))
@@ -238,6 +243,7 @@ fun Editor(
     val tabs = tabsOf(kind)
     var ground by rememberSaveable { mutableIntStateOf(0) }
     var tall by rememberSaveable { mutableStateOf(false) }
+    var trying by rememberSaveable { mutableStateOf(Trying.NOW) }
     val ctx = LocalContext.current
     var fetched by remember { mutableIntStateOf(0) }
     LaunchedEffect(s.scheme, s.weather, s.lat1, s.lon1, s.lat2, s.lon2) {
@@ -254,7 +260,8 @@ fun Editor(
             Button(onClick = onDone) { Text(if (placed) "Done" else "Add to Home screen") }
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            key(fetched) { WidgetPreview(kind, s, data, w, if (tall) 190f else h, ground) }
+            key(fetched) { WidgetPreview(kind, s, data, w, if (tall) 190f else h, ground, trying.power()) }
+            if (kind == Kind.BATTERY) Chips(Trying.entries, { it.label }, { trying == it }) { trying = it }
             if (kind == Kind.FIT && sample) SampleNote()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val grounds = listOf("bright", "dark", "pale")
@@ -280,6 +287,7 @@ fun Editor(
                 tabs[tab] == "Look" -> Look(kind, s, onChange)
                 tabs[tab] == "Saved" -> Saved(kind, s, onChange)
                 tabs[tab] == "Apps" -> AppsTab(s, onChange)
+                tabs[tab] == "Battery" -> BatteryTab(s, trying.power(), onChange)
                 tabs[tab] == "Clocks" -> Clocks(s, onChange)
                 tabs[tab] == "Weather" -> WeatherTab(s, onChange)
                 else -> Numbers(s, onChange)
@@ -303,12 +311,17 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
         SavedLooks(kind, s, set)
     }
     if (kind == Kind.FOLDER) Section("Icons", sum(s.iconColors.label, s.iconShape.label, "Size ${s.iconSize}")) { FolderIcons(s, set) }
-    Section("Background", sum(s.scheme.label, percent(s.cardOpacity))) {
+    val ownSky = kind == Kind.BATTERY && s.batteryLook == BatteryLook.SUN
+    if (kind == Kind.BATTERY && !ownSky) Section("Battery color", colorName(s.accent, "Matches the card")) {
+        ColorChoice("Bars, dots, lines and pictures", s.accent, "Match the card") { set(s.copy(accent = it)) }
+    }
+    Section("Background", sum(s.scheme.label.takeIf { !ownSky }, percent(s.cardOpacity))) {
+        if (ownSky) Text("Setting sun has its own sky colors, so the card color shows only on the other looks.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Group("Card color") {
             val ctx = LocalContext.current
             var custom by remember { mutableStateOf(false) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Scheme.entries.filter { it != Scheme.SKY || kind != Kind.FOLDER }.forEach { c ->
+                Scheme.entries.filter { it != Scheme.SKY || kind == Kind.CLOCK || kind == Kind.FIT }.forEach { c ->
                     Swatch(c.label, Color(cardColor(ctx, s.copy(scheme = c))), s.scheme == c) {
                         if (c == Scheme.SKY) return@Swatch set(s.withSky())
                         // A new color on an invisible card would not show
@@ -356,6 +369,62 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
         }
         Toggle("Text shadow", "Easier to read on a busy wallpaper", s.shadow) { set(s.copy(shadow = it)) }
     }
+}
+
+/** Batteries to try a look with. */
+private enum class Trying(val label: String, private val level: Int) {
+    NOW("Now", 0), FULL("90%", 90), HALF("50%", 50), LOW("12%", 12), CHARGING("Charging", 60);
+
+    fun power(): Power? {
+        val now = System.currentTimeMillis()
+        val minute = 60_000L
+        return when (this) {
+            NOW -> null
+            CHARGING -> Power(level, plugged = true, charging = true, full = Battery.round(now, now + 46 * minute), now = now, past = listOf(now - 25 * minute to 34))
+            else -> Power(level, empty = Battery.round(now, now + level * 14 * minute), now = now, past = listOf(now - 120 * minute to min(100, level + 10), now - 50 * minute to min(100, level + 3)))
+        }
+    }
+}
+
+@Composable
+private fun BatteryTab(s: Style, power: Power?, set: (Style) -> Unit) {
+    Section("Ways to show it", s.batteryLook.label, first = true) {
+        BatteryLook.entries.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { look ->
+                    val on = s.batteryLook == look
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .clickable { set(s.copy(batteryLook = look)) }.semantics { selected = on }.padding(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        BatteryPicture(s.copy(batteryLook = look), power)
+                        Text(look.label, style = MaterialTheme.typography.labelLarge, color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+                if (row.size == 1) Box(Modifier.weight(1f))
+            }
+        }
+    }
+    Section("Low battery", if (s.lowLevel == 0) "No warning color" else "Red at ${s.lowLevel}%") {
+        Slide("Turns red at", s.lowLevel, 0..50, { if (it == 0) "Never" else "$it%" }) { set(s.copy(lowLevel = it)) }
+    }
+    val hours = { it: Int -> if (it == 0) "Like the phone" else "$it-hour" }
+    Section("Time", hours(s.hours)) {
+        Group("Hours") { Chips(listOf(0, 12, 24), hours, { s.hours == it }) { set(s.copy(hours = it)) } }
+        Text("The time it runs out is your phone's own estimate, to the nearest quarter of an hour. It moves as you use the phone more or less.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Section("Tap", Tap.label(LocalContext.current, s.tapBattery)) {
+        TapRow("A tap opens", s.tapBattery, listOf(Tap.BATTERY, Tap.REFRESH, Tap.SETTINGS)) { set(s.copy(tapBattery = it)) }
+    }
+}
+
+/** One look, small, to choose it by. An image, so that it leaves the taps to what it lies in. */
+@Composable
+private fun BatteryPicture(s: Style, power: Power?) {
+    val ctx = LocalContext.current
+    val picture = remember(s, power?.face()) { BatteryRenderer(ctx, s, power ?: Battery.read(ctx)).draw(280f, 84f).asImageBitmap() }
+    Image(picture, null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
 }
 
 @Composable
@@ -469,6 +538,7 @@ private fun Saved(kind: Kind, s: Style, set: (Style) -> Unit) {
         Kind.CLOCK -> "colors, fonts, sizes, layout, cities and weather"
         Kind.FIT -> "colors, fonts, sizes, layout, numbers and goals"
         Kind.FOLDER -> "colors, icons, font and shape"
+        Kind.BATTERY -> "how it is shown, colors, font and shape"
     }
     Panel { Group("Save these settings") {
         Text(if (kind == Kind.FOLDER) "Keeps how this folder looks: $what. Apps are not saved, so you can use the settings on another folder." else "Keeps everything about this widget: $what.", style = MaterialTheme.typography.bodyMedium)

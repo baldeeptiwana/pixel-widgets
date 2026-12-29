@@ -7,6 +7,8 @@
     <string name="fit_desc">Steps, heart rate, distance and calories</string>
     <string name="folder_name">Smart folder</string>
     <string name="folder_desc">Your apps in any size, to scroll through</string>
+    <string name="battery_name">Battery</string>
+    <string name="battery_desc">How much is left, and when it runs out</string>
     <string name="cursor_name">One-handed cursor</string>
     <string name="cursor_summary">A cursor to reach the whole screen with your thumb</string>
     <string name="cursor_desc">Swipe in from the handle at the edge of the screen, and a cursor appears. Slide the circle under your thumb to move it, and tap the circle to tap where it points.\n\nThis lets Pixel Widgets tap, hold and drag for you, only when you do so with the circle. It doesn\'t ask to read your screen.</string>
