@@ -2,6 +2,8 @@ name: Build the app
 on:
   push:
     branches: [main]
+    # A change to the readme or its pictures alone is not a new version of the app
+    paths-ignore: ["**.md", "docs/**", "licenses/**", ".github/**"]
   workflow_dispatch:
   schedule:
     - cron: "17 9 */3 * *" # keeps the signing key in the cache
@@ -69,8 +71,16 @@ jobs:
         run: |
           (cd app/build && zip -qr ../../pictures.zip pictures) || true
           files=(pixel-widgets.apk); [ -f pictures.zip ] && files+=(pictures.zip)
+          # The newest commit's message, without its trailers, becomes the notes
+          {
+            echo "### What's new"; echo
+            echo "**$(git log -1 --format=%s)**"; echo
+            git log -1 --format=%b | sed -E '/^(Co-Authored-By|Claude-Session|Signed-off-by):/Id'; echo
+            echo "### Install"; echo
+            echo "If you have version 1.24 or newer, open **Settings** in the app and tap **Update**. Otherwise, download **pixel-widgets.apk** below on your phone and open it. Your widgets and settings stay."
+          } | cat -s > notes.md
           gh release create "v1.${{ github.run_number }}" "${files[@]}" --target "$GITHUB_SHA" --latest \
-            --title "Pixel Widgets 1.${{ github.run_number }}" --notes "Download pixel-widgets.apk on the phone and open it."
+            --title "Pixel Widgets 1.${{ github.run_number }}" --notes-file notes.md
       - name: Say what went wrong
         if: failure() || steps.pictures.outcome == 'failure'
         run: |

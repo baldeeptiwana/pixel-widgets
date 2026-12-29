@@ -1,14 +1,110 @@
-# Pixel Widgets
+<p align="center">
+  <img src="docs/banner.png" alt="Pixel Widgets: Home screen widgets in your colors, your font and your size" width="100%">
+</p>
 
-Three Home screen widgets for a Pixel phone, with one app to add them, change them and back up their settings:
+<p align="center">
+  <a href="https://github.com/baldeeptiwana/pixel-widgets/releases/latest"><img src="https://img.shields.io/github/v/release/baldeeptiwana/pixel-widgets?label=version&color=2563C9" alt="Newest version"></a>
+  <a href="https://github.com/baldeeptiwana/pixel-widgets/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/baldeeptiwana/pixel-widgets/build.yml?branch=main" alt="Build status"></a>
+  <img src="https://img.shields.io/badge/Android-14%20or%20newer-3DDC84?logo=android&logoColor=white" alt="Android 14 or newer">
+  <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin and Jetpack Compose">
+</p>
 
-- **Big clock**: two time zones, see-through, eight fonts, or a panel for each city in the colors of its sky, with a moving sky and the weather.
-- **Fitbit today**: steps, heart rate, distance, calories, floors and sleep, as Google Health shares them through Health Connect. Each number is a block that fills up toward its goal, or part of two calm cards.
-- **Smart folder**: your apps in a folder of any size, down to one slim column, to scroll through. A plus in it opens your apps over the Home screen, to drag in or tap. Icons take your colors, or keep their own.
-- **Network speed**: a small number in the status bar, with download, upload, their total, or whichever is higher. It is off until you turn it on, and pauses while the screen is off.
+<p align="center">
+  <b><a href="https://github.com/baldeeptiwana/pixel-widgets/releases/latest">Download</a></b> ·
+  <a href="#widgets">Widgets</a> ·
+  <a href="#the-app">The app</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="CHANGELOG.md">Version history</a>
+</p>
 
-Health numbers stay on the phone. The app goes online for the clock's weather and the city search ([Open-Meteo](https://open-meteo.com)), where it sends only a city's coordinates or the letters typed, and to look for its own updates here on GitHub.
+Pixel Widgets is an Android app with three Home screen widgets and a network speed display for the status bar. It is made for Pixel phones, and you can change the colors, font and shape of each widget to match your Home screen.
 
-**Install:** open [the newest release](../../releases/latest) on the phone, download `pixel-widgets.apk` and open it. After that, the app shows new versions in Settings and installs them with a tap.
+## Widgets
 
-Fonts are under the SIL Open Font License (see `licenses`). Icons are Material Symbols (Apache 2.0).
+### Big clock
+
+<img src="docs/clock.png" alt="The Big clock widget in two sizes, showing New York by day and Tokyo by night" width="480">
+
+Two cities side by side, each with its own time, weather and moving sky.
+
+- The sky follows the weather and the time of day in each city
+- Optional details such as feels-like temperature, humidity and chance of rain
+- A bar that shows how far along the day is
+- Eight fonts, and a see-through style without the sky
+
+### Fitbit today
+
+<img src="docs/fitbit.png" alt="The Fitbit today widget in two sizes, with steps, heart rate, distance, calories and sleep" width="480">
+
+Today's numbers from Google Health, in blocks that fill up toward your goals.
+
+- Steps, heart rate, distance, calories, floors, sleep, resting heart rate, sleep stages, heart rate variability and breathing rate
+- Your own goals, and a color of your choice for each block
+- Tap to read the newest numbers
+
+### Smart folder
+
+<img src="docs/folder.png" alt="Three smart folders with different sizes, icon shapes and colors" width="480">
+
+Your apps in a folder of any size, down to one slim column, that you can scroll through.
+
+- Tap the plus to open your apps over the Home screen, then drag them in
+- Icons in your colors, or in their own
+- Your most used apps first when you add some, if you allow Usage access
+
+### Network speed
+
+A small number in the status bar that shows how fast your internet is right now: download, upload, their total, or whichever is higher. It is off until you turn it on, and it pauses while the screen is off.
+
+## The app
+
+| All widgets | On Home screen | Customize | Settings |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/app-all.png" alt="The All widgets tab" width="200"> | <img src="docs/app-home.png" alt="The On Home screen tab" width="200"> | <img src="docs/app-editor.png" alt="Customizing the clock, with a live preview" width="200"> | <img src="docs/app-settings.png" alt="The Settings tab" width="200"> |
+
+- **Live preview** of every change, with undo. Nothing reaches the Home screen until you tap Done.
+- **Saved looks and settings**, so you can try something new and go back.
+- **Backup to a file**, with every widget's name and settings.
+- **Updates in the app**, installed with a tap.
+
+## Install
+
+You need a phone with Android 14 or newer.
+
+1. On the phone, open the [newest release](https://github.com/baldeeptiwana/pixel-widgets/releases/latest) and download `pixel-widgets.apk`.
+2. Open the file. If Android asks, allow your browser to install apps.
+3. Open Pixel Widgets, pick a widget and tap **Add to Home screen**.
+
+After that, new versions appear in the app under **Settings**.
+
+For the Fitbit widget, Google Health has to share its data with Health Connect. The app shows you what is missing.
+
+## Privacy
+
+- **Health numbers stay on your phone.** They are never uploaded, and the backup file leaves them out.
+- **No account, no ads, no tracking.**
+- **The app goes online for two things.** It asks [Open-Meteo](https://open-meteo.com) for the weather and for city names, sending only a city's coordinates or the letters you type. It asks GitHub whether there is a new version.
+- **Network speed** reads the phone's own counters and sends nothing.
+
+## Build it yourself
+
+You need JDK 21, Gradle 8.14 and the Android SDK (platform 36).
+
+```sh
+git clone https://github.com/baldeeptiwana/pixel-widgets.git
+cd pixel-widgets
+gradle assembleRelease      # the app, in app/build/outputs/apk/release
+gradle testDebugUnitTest    # the tests, with pictures of every widget in app/build/pictures
+```
+
+A build of your own is signed with a different key, so Android can't install it over a downloaded one.
+
+The app is written in Kotlin with Jetpack Compose. Each change to the app on `main` is built and released by [GitHub Actions](.github/workflows/build.yml).
+
+## Credits
+
+- Weather data by [Open-Meteo](https://open-meteo.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Icons from [Material Symbols](https://fonts.google.com/icons), Apache 2.0
+- Fonts under the SIL Open Font License, listed in [`licenses`](licenses)
+
+Pictures on this page use sample cities and numbers. This is a personal project, not affiliated with or endorsed by Google. Pixel and Fitbit are trademarks of Google LLC.
