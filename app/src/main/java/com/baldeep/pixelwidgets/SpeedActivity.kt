@@ -1,0 +1,171 @@
+package com.baldeep.pixelwidgets
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+
+/** The settings of the speed in the status bar. */
+class SpeedActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            AppTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    val state = rememberSpeed()
+                    SpeedScreen(state.style, state.blocked, onBack = { toFirstScreen() }, onAllow = state.allow, onChange = state.change)
+                }
+            }
+        }
+    }
+}
+
+class SpeedState(val style: SpeedStyle, val blocked: Boolean, val allow: () -> Unit, val change: (SpeedStyle) -> Unit)
+
+/** The settings as they are saved, with Android's question about notifications before it is turned on. */
+@Composable
+fun rememberSpeed(): SpeedState {
+    val ctx = LocalContext.current
+    var style by remember { mutableStateOf(SpeedStyle.load(ctx)) }
+    var blocked by remember { mutableStateOf(false) }
+    fun set(s: SpeedStyle) {
+        style = s
+        SpeedStyle.save(ctx, s)
+        SpeedService.match(ctx)
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
+        if (yes && SpeedService.visible(ctx)) {
+            blocked = false
+            set(style.copy(on = true))
+        } else blocked = true
+    }
+    // It may have been turned off in the notification, or allowed in Android's settings
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        style = SpeedStyle.load(ctx)
+        val seen = SpeedService.visible(ctx)
+        if (seen) blocked = false else if (style.on) blocked = true
+        SpeedService.match(ctx)
+    }
+    return SpeedState(style, blocked, { ctx.startActivity(notifications(ctx)) }) { s ->
+        if (s.on && !style.on && !SpeedService.visible(ctx)) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else set(s)
+    }
+}
+
+private fun notifications(ctx: Context) = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+
+@Composable
+fun SpeedScreen(s: SpeedStyle, blocked: Boolean, onBack: () -> Unit, onAllow: () -> Unit, onChange: (SpeedStyle) -> Unit) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back") }
+            Text("Network speed", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Card(
+                onClick = { onChange(s.copy(on = !s.on)) }, shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Show in the status bar", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Switch(s.on, { onChange(s.copy(on = it)) }, Modifier.semantics { contentDescription = "Show in the status bar" })
+                }
+            }
+            if (blocked) Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Notifications are off", style = MaterialTheme.typography.titleMedium)
+                    Text("The speed is a notification, so Android hides it until you allow notifications for this app.", style = MaterialTheme.typography.bodyMedium)
+                    Button(onClick = onAllow) { Text("Open settings") }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SpeedPreview(s, Modifier.clip(RoundedCornerShape(28.dp)))
+                Text("An example, not your speed now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Group("Speed to show") { Chips(SpeedShow.entries, { it.label }, { s.show == it }) { onChange(s.copy(show = it)) } }
+                    if (s.show == SpeedShow.SMART) Text("Shows whichever is higher, with an arrow: down for download, up for upload.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Group("Units") { Chips(listOf(false, true), { if (it) "Mbps" else "MB/s" }, { s.bits == it }) { onChange(s.copy(bits = it)) } }
+                    Group("When nothing is loading") { Chips(listOf(false, true), { if (it) "Small dot" else "Show 0" }, { s.dot == it }) { onChange(s.copy(dot = it)) } }
+                    Group("Update every") { Chips(listOf(1, 2, 5), { "$it sec" }, { s.seconds == it }) { onChange(s.copy(seconds = it)) } }
+                }
+            }
+            Text(
+                "Pauses while the screen is off. A slower update uses less battery. Swipe down to see both speeds and today's data use, counted from when you turn this on. It only reads the phone's own counters and sends nothing.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The status bar as it would look: with something loading, and with nothing. */
+@Composable
+fun SpeedPreview(s: SpeedStyle, modifier: Modifier = Modifier) = Column(modifier.fillMaxWidth().background(Color(0xFF14303A)).padding(horizontal = 20.dp, vertical = 6.dp)) {
+    fun sign(n: Long, up: Boolean) = SpeedSign(SpeedText.of(n, s.bits, s.show == SpeedShow.SMART), up.takeIf { s.show == SpeedShow.SMART })
+    when (s.show) {
+        SpeedShow.SMART -> {
+            Example(sign(1_200_000, false), "while downloading")
+            Example(sign(840_000, true), "while uploading")
+        }
+        SpeedShow.DOWN -> Example(sign(1_200_000, false), "while downloading")
+        SpeedShow.UP -> Example(sign(840_000, true), "while uploading")
+        SpeedShow.TOTAL -> Example(sign(1_284_000, false), "while loading")
+    }
+    Example(if (s.dot) null else sign(0, false), "when nothing is loading")
+}
+
+@Composable
+private fun Example(sign: SpeedSign?, words: String) {
+    val ctx = LocalContext.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("3:22", style = MaterialTheme.typography.titleSmall, color = Color.White)
+        Image(remember(sign) { SpeedIcon.draw(ctx, sign).asImageBitmap() }, sign?.text?.toString() ?: "A small dot", Modifier.size(24.dp))
+        Text(words, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB4C8CD))
+    }
+}

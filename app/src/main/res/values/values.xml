@@ -8,6 +8,11 @@
     <string name="folder_name">Smart folder</string>
     <string name="folder_desc">Your apps in any size, to scroll through</string>
     <string name="folder_empty">Choose apps</string>
+    <string name="speed_down">Download</string>
+    <string name="speed_up">Upload</string>
+    <string name="speed_today">Used today</string>
+    <string name="speed_wifi">Wi-Fi</string>
+    <string name="speed_mobile">Mobile data</string>
     <color name="launcher_bg">#14303A</color>
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar" />
     <style name="PanelTheme" parent="android:Theme.Material.NoActionBar">
