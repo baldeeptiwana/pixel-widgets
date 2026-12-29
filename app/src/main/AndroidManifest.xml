@@ -123,5 +123,7 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- Told by Android which widget came of "Add", to give it its settings from a backup -->
+        <receiver android:name=".PinnedReceiver" android:exported="false" />
     </application>
 </manifest>

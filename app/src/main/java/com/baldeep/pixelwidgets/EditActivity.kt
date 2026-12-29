@@ -11,7 +11,6 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -95,7 +94,6 @@ import kotlin.math.roundToInt
 class EditActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
         val kind = (if (id != 0) Widgets.kindOf(this, id) else Kind.entries.firstOrNull { it.name == intent.getStringExtra("kind") })
         if (kind == null) return finish()
@@ -103,6 +101,7 @@ class EditActivity : ComponentActivity() {
         val (w, h) = if (id != 0) Widgets.size(this, id) else if (kind == Kind.FOLDER) 300f to 200f else 360f to 92f
         setContent {
             AppTheme {
+                BarColors()
                 Surface(Modifier.fillMaxSize()) {
                     // A draft, kept when the phone is turned. The Home screen gets it only with Done or Save.
                     var style by rememberSaveable(stateSaver = draft(kind)) { mutableStateOf(Styles.load(this@EditActivity, kind, id)) }
@@ -125,7 +124,8 @@ class EditActivity : ComponentActivity() {
                     if (leaving) LeaveDialog({ leaving = false }, { go() }) { save(); go() }
                     val real = Health.saved(this@EditActivity)?.takeIf { !it.isEmpty }
                     Editor(
-                        kind, style, real ?: FitData.sample, w, h, placed = id != 0, sample = real == null, onBack = { leave(true) },
+                        kind, style, real ?: FitData.sample, w, h, placed = id != 0, sample = real == null, title = if (id != 0) Names.of(this@EditActivity, kind, id) else kind.title,
+                        startTab = if (intent.getBooleanExtra(SAVED, false)) tabsOf(kind).lastIndex else 0, onBack = { leave(true) },
                         onChange = { history.changed(style, it); style = it },
                         onUndo = if (history.isEmpty) null else ({ style = history.undo(style) }),
                         onDone = {
@@ -138,6 +138,17 @@ class EditActivity : ComponentActivity() {
             }
         }
     }
+
+    companion object {
+        /** Opens the settings on their last tab, the saved ones. */
+        const val SAVED = "saved"
+    }
+}
+
+private fun tabsOf(kind: Kind) = when (kind) {
+    Kind.CLOCK -> listOf("Look", "Clocks", "Weather", "Saved")
+    Kind.FIT -> listOf("Look", "Numbers", "Saved")
+    Kind.FOLDER -> listOf("Apps", "Look", "Saved")
 }
 
 /** Settings can be opened from a widget, with no first screen under them, so to close them is not enough. */
@@ -167,13 +178,18 @@ private val pale = Brush.linearGradient(listOf(Color(0xFFF4EFE6), Color(0xFFDDE7
 /** The widget itself, made by the same code as on the Home screen, on a stand-in for a wallpaper. */
 @Composable
 fun WidgetPreview(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, ground: Int = 0) {
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(listOf(bright, dark, pale)[ground]).padding(horizontal = 12.dp, vertical = 20.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        // Laid out at the widget's true size and then scaled as one picture, so that nothing sits otherwise than on the Home screen
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(listOf(bright, dark, pale)[ground]).padding(horizontal = 12.dp, vertical = 20.dp), contentAlignment = Alignment.Center) {
         // A slim folder is taller than the settings have room for
-        val k = min(1f, min(maxWidth.value / w, if (kind == Kind.FOLDER) 230f / h else 1f))
+        WidgetPicture(kind, style, data, w, h, if (kind == Kind.FOLDER) 230f else h)
+    }
+}
+
+/** The widget alone, no taller than [most] and no wider than there is room. */
+@Composable
+fun WidgetPicture(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, most: Float) {
+    BoxWithConstraints(contentAlignment = Alignment.Center) {
+        // Laid out at the widget's true size and then scaled as one picture, so that nothing sits otherwise than on the Home screen
+        val k = min(1f, min(maxWidth.value / w, most / h))
         val minute by produceState(System.currentTimeMillis() / 60_000) {
             while (true) {
                 delay(60_000 - System.currentTimeMillis() % 60_000)
@@ -216,13 +232,10 @@ fun Editor(
     startTab: Int = 0, onChange: (Style) -> Unit, onDone: () -> Unit, sample: Boolean = false, onBack: () -> Unit = {},
     /** Null when there is nothing to undo. */
     onUndo: (() -> Unit)? = null,
+    title: String = kind.title,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
-    val tabs = when (kind) {
-        Kind.CLOCK -> listOf("Look", "Clocks", "Weather", "Saved")
-        Kind.FIT -> listOf("Look", "Numbers", "Saved")
-        Kind.FOLDER -> listOf("Apps", "Look", "Saved")
-    }
+    val tabs = tabsOf(kind)
     var ground by rememberSaveable { mutableIntStateOf(0) }
     var tall by rememberSaveable { mutableStateOf(false) }
     val ctx = LocalContext.current
@@ -237,7 +250,7 @@ fun Editor(
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back") }
-            Text(kind.title, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+            Text(title, Modifier.weight(1f).padding(start = 4.dp, end = 8.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Button(onClick = onDone) { Text(if (placed) "Done" else "Add to Home screen") }
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -505,7 +518,7 @@ private fun Saved(kind: Kind, s: Style, set: (Style) -> Unit) {
 }
 
 @Composable
-private fun Sure(title: String, note: String, yes: String, close: () -> Unit, act: () -> Unit) {
+fun Sure(title: String, note: String, yes: String, close: () -> Unit, act: () -> Unit) {
     AlertDialog(
         onDismissRequest = close,
         confirmButton = { Button(onClick = { act(); close() }) { Text(yes) } },

@@ -186,6 +186,16 @@ class SpeedTest {
     }
 
     private fun service() = Robolectric.buildService(SpeedService::class.java, Intent(ctx, SpeedService::class.java))
+    @Test
+    fun aBackupKeepsTheOptionsAndNotTheSwitch() {
+        val mine = SpeedStyle(on = true, show = SpeedShow.UP, bits = true, idle = SpeedIdle.DOT, seconds = 5, font = WidgetFont.OUTFIT)
+        SpeedStyle.save(ctx, mine)
+        val file = Backup.make(ctx).toJson()
+        SpeedStyle.save(ctx, SpeedStyle())
+        Backup.read(file)!!.restore(ctx)
+        assertEquals(mine.copy(on = false), SpeedStyle.load(ctx))
+    }
+
     private fun allow() = shadowOf(ctx).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
     @Test

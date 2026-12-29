@@ -62,6 +62,7 @@ class SpeedActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             AppTheme {
+                BarColors()
                 Surface(Modifier.fillMaxSize()) {
                     val state = rememberSpeed()
                     SpeedScreen(state.style, state.blocked, onBack = { toFirstScreen() }, onAllow = state.allow, clear = state.clear, onClear = state.offer, onChange = state.change)
@@ -175,10 +176,34 @@ fun SpeedScreen(s: SpeedStyle, blocked: Boolean, onBack: () -> Unit, onAllow: ()
     }
 }
 
+/** Its place in All widgets. The switch turns it on, and a tap opens the options. */
+@Composable
+fun speedExtra(): Extra {
+    val ctx = LocalContext.current
+    val state = rememberSpeed()
+    return speedExtra(state.style, state.blocked, { state.change(state.style.copy(on = it)) }) { ctx.startActivity(Intent(ctx, SpeedActivity::class.java)) }
+}
+
+fun speedExtra(s: SpeedStyle, blocked: Boolean, flip: (Boolean) -> Unit, open: () -> Unit) = Extra(
+    "Network speed", if (blocked) "Notifications are off for this app" else "Your internet speed, in the status bar", R.drawable.ic_speed, s.on, flip, open,
+) {
+    val ctx = LocalContext.current
+    Row(
+        Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF14303A)).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("3:22", style = MaterialTheme.typography.titleSmall, color = Color.White, fontFamily = remember { FontFamily(PhoneFont.typeface()) })
+        val sign = s.example(if (s.show == SpeedShow.UP) 840_000 else 1_200_000, false)
+        Image(remember(sign, s.font) { SpeedIcon.draw(ctx, sign, s.font).asImageBitmap() }, null, Modifier.size(24.dp))
+    }
+}
+
+private fun SpeedStyle.example(n: Long, up: Boolean) = (show == SpeedShow.SMART).let { smart -> SpeedSign(SpeedText.of(n, bits, smart), up.takeIf { smart }) }
+
 /** The status bar as it would look: with something loading, and with nothing. */
 @Composable
 fun SpeedPreview(s: SpeedStyle, modifier: Modifier = Modifier) = Column(modifier.fillMaxWidth().background(Color(0xFF14303A)).padding(horizontal = 20.dp, vertical = 6.dp)) {
-    fun sign(n: Long, up: Boolean) = SpeedSign(SpeedText.of(n, s.bits, s.show == SpeedShow.SMART), up.takeIf { s.show == SpeedShow.SMART })
+    fun sign(n: Long, up: Boolean) = s.example(n, up)
     when (s.show) {
         SpeedShow.SMART -> {
             Example(sign(1_200_000, false), s.font, "while downloading")

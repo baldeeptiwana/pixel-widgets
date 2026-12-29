@@ -241,6 +241,5 @@ class FolderTest {
         listOf("apps", "look", "saved").forEachIndexed { i, n ->
             captureRoboImage("build/pictures/editor-folder-$n.png") { AppTheme { Surface { Editor(Kind.FOLDER, s, null, 67.5f, 414f, true, i, {}, {}) } } }
         }
-        captureRoboImage("build/pictures/folder-home.png") { AppTheme { Surface { HomeContent(Health.permissions, FitData.sample, emptyList(), {}, {}) } } }
     }
 }

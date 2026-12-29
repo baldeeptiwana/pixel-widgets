@@ -43,7 +43,10 @@ object Tap {
             SETTINGS -> null
             HEALTH -> ctx.packageManager.getLaunchIntentForPackage(Health.GOOGLE_HEALTH)
             else -> ctx.packageManager.getLaunchIntentForPackage(tap)
-        } ?: Intent(ctx, MainActivity::class.java)
+        }
+            // A widget asks for the app when something has to be set right, which is done in its settings
+            ?: Intent(ctx, MainActivity::class.java).putExtra(MainActivity.TAB, Page.SETTINGS.name)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return PendingIntent.getActivity(ctx, 2, open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
     }
 }

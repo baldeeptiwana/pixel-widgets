@@ -27,7 +27,16 @@ data class SpeedStyle(
     /** Null for the phone's own font. */
     val font: WidgetFont? = null,
 ) {
+    /** For a backup, which leaves out whether it is on: that needs Android's permission on each phone. */
+    fun toJson(): JSONObject = JSONObject().put("show", show.name).put("bits", bits).put("idle", idle.name).put("seconds", seconds).put("font", font?.name ?: "")
+
     companion object {
+        fun fromJson(o: JSONObject) = SpeedStyle(
+            false, SpeedShow.entries.firstOrNull { it.name == o.optString("show") } ?: SpeedShow.SMART, o.optBoolean("bits"),
+            SpeedIdle.entries.firstOrNull { it.name == o.optString("idle") } ?: SpeedIdle.HIDE, o.optInt("seconds", 2).coerceIn(1, 60),
+            WidgetFont.entries.firstOrNull { it.name == o.optString("font") },
+        )
+
         fun prefs(ctx: Context): SharedPreferences = ctx.getSharedPreferences("speed", Context.MODE_PRIVATE)
 
         fun load(ctx: Context): SpeedStyle = prefs(ctx).let { p ->

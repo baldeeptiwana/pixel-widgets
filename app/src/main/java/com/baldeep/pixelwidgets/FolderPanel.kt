@@ -97,6 +97,12 @@ object Usage {
     fun allowed(ctx: Context): Boolean = ctx.getSystemService(AppOpsManager::class.java)
         .unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName) == AppOpsManager.MODE_ALLOWED
 
+    fun openAccess(ctx: Context) = try {
+        ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+    } catch (e: ActivityNotFoundException) {
+        ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+    }
+
     /** Milliseconds in the last two weeks, by package. */
     fun times(ctx: Context): Map<String, Long> {
         if (!allowed(ctx)) return emptyMap()
@@ -107,6 +113,9 @@ object Usage {
     /** The most used first, then the rest by name, as they came. */
     fun sort(apps: List<FolderApp>, times: Map<String, Long>): List<FolderApp> = apps.sortedByDescending { times[it.id.substringBefore('/')] ?: 0L }
 }
+
+/** Android's own page about this app. */
+fun openAppInfo(ctx: Context) = ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
 
 /** Opens over the Home screen, from the folder's plus, to fill the folder. */
 class FolderPanelActivity : ComponentActivity() {
@@ -144,20 +153,13 @@ class FolderPanelActivity : ComponentActivity() {
                 FolderPanel(
                     start.copy(apps = apps), w, h, all, sorted = sorted, near = intent.sourceBounds, offer = !sorted && !asked,
                     onApps = { apps = it }, onDone = { save() }, onLeave = { leave() },
-                    onAllow = { openUsageAccess() }, onInfo = { openAppInfo() },
+                    onAllow = { Usage.openAccess(this@FolderPanelActivity) }, onInfo = { openAppInfo(this@FolderPanelActivity) },
                     onNoUsage = { asked = true; prefs.edit().putBoolean("noUsage", true).apply() },
                 )
             }
         }
     }
 
-    private fun openUsageAccess() = try {
-        startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:$packageName")))
-    } catch (e: ActivityNotFoundException) {
-        startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-    }
-
-    private fun openAppInfo() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
 }
 
 /** An app on its way, out of the folder or [fromPanel]. [at] is where the finger is. */

@@ -327,14 +327,28 @@ object Looks {
 
     fun delete(ctx: Context, name: String) = prefs(ctx).edit().remove(name).apply()
 
+    fun rename(ctx: Context, from: String, to: String) {
+        if (from == to) return
+        val look = prefs(ctx).getString(from, null) ?: return
+        prefs(ctx).edit().remove(from).putString(to, look).apply()
+    }
+
+    /** The look of [style] for the placed widgets [ids], which are all of this [kind]. */
+    fun useOn(ctx: Context, kind: Kind, ids: List<Int>, style: Style) = ids.forEach { id ->
+        put(ctx, kind, id, style)
+        Widgets.update(ctx, kind, id)
+    }
+
+    private fun put(ctx: Context, kind: Kind, id: Int, style: Style) {
+        val old = Styles.load(ctx, kind, id)
+        val new = if (kind == Kind.FOLDER) old.withFolderLook(style) else old.withLook(style)
+        Setups.keep(ctx, kind, old, new)
+        Styles.save(ctx, kind, id, new)
+    }
+
     /** Gives every placed widget of this [kind], and each new one, the look of [style]. Other kinds stay as they are. */
     fun useOnAll(ctx: Context, kind: Kind, style: Style) {
-        (Widgets.ids(ctx, kind).toList() + 0).forEach { id ->
-            val old = Styles.load(ctx, kind, id)
-            val new = if (kind == Kind.FOLDER) old.withFolderLook(style) else old.withLook(style)
-            Setups.keep(ctx, kind, old, new)
-            Styles.save(ctx, kind, id, new)
-        }
+        (Widgets.ids(ctx, kind).toList() + 0).forEach { put(ctx, kind, it, style) }
         Widgets.updateAll(ctx)
     }
 }
@@ -364,7 +378,7 @@ object Setups {
     ).apply()
 
     /** Saves [style] as [name], in place of an earlier one of that name. */
-    fun save(ctx: Context, kind: Kind, name: String, style: Style) = put(ctx, "${kind.name}:own:$name", name, System.currentTimeMillis(), style)
+    fun save(ctx: Context, kind: Kind, name: String, style: Style, time: Long = System.currentTimeMillis()) = put(ctx, "${kind.name}:own:$name", name, time, style)
 
     /** Keeps the settings [old] that [new] is about to replace. */
     fun keep(ctx: Context, kind: Kind, old: Style, new: Style) {

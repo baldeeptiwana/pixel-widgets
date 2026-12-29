@@ -83,13 +83,13 @@ class PicturesTest {
                 val picture = FitRenderer(ctx, style, none, "Google Health isn't sharing. Tap to fix").draw(374f, h)
                 androidx.compose.ui.viewinterop.AndroidView({ android.widget.ImageView(it).apply { setImageBitmap(picture) } }, Modifier.padding(8.dp))
             }
-            HomeContent(Health.permissions, none, emptyList(), {}, {}, Sharing.OFF, listOf("this phone's own counter"))
+            SettingsTab(HealthState(Health.permissions, none, Sharing.OFF, listOf("this phone's own counter")))
         } } }
     }
 
     @Test
     fun nothingYet() = captureRoboImage("build/pictures/fit-nothing-yet.png") {
-        AppTheme { Surface { HomeContent(Health.permissions, FitData(day.day, week = List(7) { 0L }), emptyList(), {}, {}, Sharing.ON) } }
+        AppTheme { Surface { SettingsTab(HealthState(Health.permissions, FitData(day.day, week = List(7) { 0L }))) } }
     }
 
     private val phone = FitData(day.day, 3001, 2250.0, null, 1479.0, 4.0, 81, listOf(5200, 8100, 10400, 3900, 7600, 11200, 3001), 432, 69, day.asOf, 64, 98, 270, 56.2, 17.1)
@@ -136,7 +136,7 @@ class PicturesTest {
 
     @Test
     fun gapsAreNamed() = captureRoboImage("build/pictures/fit-gaps.png") {
-        AppTheme { Surface { HomeContent(Health.permissions, phone.copy(bpm = null, resting = null), emptyList(), {}, {}, gaps = listOf("heart rate" to false, "resting heart rate" to true)) } }
+        AppTheme { Surface { SettingsTab(HealthState(Health.permissions, phone.copy(bpm = null, resting = null), gaps = listOf("heart rate" to false, "resting heart rate" to true))) } }
     }
 
     @Test
@@ -471,11 +471,6 @@ class PicturesTest {
     }
 
     @Test
-    fun home() = captureRoboImage("build/pictures/home.png") {
-        AppTheme { Surface { HomeContent(Health.permissions, day, listOf(Kind.CLOCK to 901, Kind.FIT to 902), {}, {}) } }
-    }
-
-    @Test
     fun editorLook() = captureRoboImage("build/pictures/editor-look.png") {
         AppTheme { Surface { Editor(Kind.FIT, Style.fit, day, 360f, 92f, false, 0, {}, {}) } }
     }
@@ -502,13 +497,5 @@ class PicturesTest {
                 UpdateState.Ready(r) to true, UpdateState.Loading(r, 0.43f) to true, UpdateState.Installing(r, asked = true) to true,
             ).forEach { (s, ok) -> UpdateCard(s, "1.24", ok, {}, {}, {}) }
         } } }
-    }
-
-    @Test
-    @Config(qualifiers = "+night")
-    fun updateOnTheFirstScreen() = captureRoboImage("build/pictures/update-home.png") {
-        AppTheme { Surface { HomeContent(Health.permissions, FitData.sample, listOf(Kind.CLOCK to 901), {}, {}, update = {
-            UpdateCard(UpdateState.Ready(newer), "1.24", true, {}, {}, {})
-        }) } }
     }
 }

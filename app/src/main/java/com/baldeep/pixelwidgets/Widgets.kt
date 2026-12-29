@@ -289,6 +289,7 @@ abstract class BaseProvider(private val kind: Kind) : AppWidgetProvider() {
 
     override fun onDeleted(ctx: Context, ids: IntArray) {
         Styles.forget(ctx, ids)
+        Names.forget(ctx, ids)
         Ticker.schedule(ctx)
         if (Kind.entries.all { Widgets.ids(ctx, it).isEmpty() }) WorkManager.getInstance(ctx).cancelUniqueWork("refresh")
     }
