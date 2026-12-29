@@ -16,6 +16,8 @@ enum class CursorEdge(val label: String) {
 
 /** What comes of holding the circle and then sliding it. */
 enum class CursorSlide(val label: String) {
+    /** Scrolls after a short hold, and picks up after a longer one. */
+    BOTH("Both"),
     /** Presses long before it moves, as is needed to pick up an icon. */
     DRAG("Move things"),
     /** Moves at once, as is needed to scroll or to turn a page. */
@@ -31,7 +33,7 @@ data class CursorStyle(
     val place: Int = 52,
     /** How far the cursor goes, in tenths of the way of the thumb. */
     val pace: Int = 26,
-    val slide: CursorSlide = CursorSlide.DRAG,
+    val slide: CursorSlide = CursorSlide.BOTH,
     /** A quick flick on the handle goes back, as it does on the rest of the edge. */
     val flick: Boolean = true,
     /** The handle's length and the width of the strip that feels the thumb, in dp. */
@@ -57,17 +59,19 @@ data class CursorStyle(
     /** What else the circle can do. Without [press] and [move], to hold it is a tap like any other. */
     val press: Boolean = true,
     val move: Boolean = true,
-    /** A tap on the status bar opens the notifications. */
+    /** Pushed against the top, it opens the notifications, and then the Quick Settings. */
     val shade: Boolean = true,
     /** It goes away by itself. A touch elsewhere always sends it away. */
     val leaves: Boolean = true,
     val buzz: Boolean = true,
+    /** Pushed against the bottom, it takes a screenshot. */
+    val shot: Boolean = false,
 ) {
     /** For a backup, which leaves out whether it is on: that needs Android's permission on each phone. */
-    fun toJson(): JSONObject = JSONObject().put("edge", edge.name).put("place", place).put("pace", pace).put("slide", slide.name).put("flick", flick)
+    fun toJson(): JSONObject = JSONObject().put("edge", edge.name).put("place", place).put("pace", pace).put("slides", slide.name).put("flick", flick)
         .put("tall", tall).put("wide", wide).put("circle", circle).put("float", float).put("floatX", floatX).put("floatY", floatY)
         .put("shape", shape.name).put("size", size).put("color", color).put("look", look.name).put("clear", clear).put("circleColor", circleColor)
-        .put("press", press).put("move", move).put("shade", shade).put("leaves", leaves).put("buzz", buzz)
+        .put("press", press).put("move", move).put("shade", shade).put("leaves", leaves).put("buzz", buzz).put("shot", shot)
 
     companion object {
         val PLACES = 10..90
@@ -82,27 +86,27 @@ data class CursorStyle(
 
         private fun of(on: Boolean, edge: String?, place: Int, pace: Int, slide: String?, flick: Boolean, number: (String, Int) -> Int, float: Boolean, shape: String?, look: String?, yes: (String, Boolean) -> Boolean) = CursorStyle(
             on, CursorEdge.entries.firstOrNull { it.name == edge } ?: CursorEdge.RIGHT, place.coerceIn(PLACES), pace.coerceIn(PACES),
-            CursorSlide.entries.firstOrNull { it.name == slide } ?: CursorSlide.DRAG, flick,
+            CursorSlide.entries.firstOrNull { it.name == slide } ?: CursorSlide.BOTH, flick,
             number("tall", 160).coerceIn(TALLS), number("wide", 20).coerceIn(WIDES), number("circle", 104).coerceIn(CIRCLES),
             float, number("floatX", 920).coerceIn(ALL), number("floatY", 700).coerceIn(ALL),
             CursorShape.entries.firstOrNull { it.name == shape } ?: CursorShape.ARROW, number("size", 100).coerceIn(SIZES), number("color", -1),
             CircleLook.entries.firstOrNull { it.name == look } ?: CircleLook.TINT, number("clear", 100).coerceIn(CLEARS), number("circleColor", CursorPen.PHONE),
-            yes("press", true), yes("move", true), yes("shade", true), yes("leaves", true), yes("buzz", true),
+            yes("press", true), yes("move", true), yes("shade", true), yes("leaves", true), yes("buzz", true), yes("shot", false),
         )
 
-        fun fromJson(o: JSONObject) = of(false, o.optString("edge"), o.optInt("place", 52), o.optInt("pace", 26), o.optString("slide"), o.optBoolean("flick", true), o::optInt, o.optBoolean("float"), o.optString("shape"), o.optString("look"), o::optBoolean)
+        fun fromJson(o: JSONObject) = of(false, o.optString("edge"), o.optInt("place", 52), o.optInt("pace", 26), o.optString("slides"), o.optBoolean("flick", true), o::optInt, o.optBoolean("float"), o.optString("shape"), o.optString("look"), o::optBoolean)
 
         fun prefs(ctx: Context): SharedPreferences = ctx.getSharedPreferences("cursor", Context.MODE_PRIVATE)
 
         fun load(ctx: Context) = prefs(ctx).let { p ->
-            of(p.getBoolean("on", false), p.getString("edge", null), p.getInt("place", 52), p.getInt("pace", 26), p.getString("slide", null), p.getBoolean("flick", true), p::getInt, p.getBoolean("float", false), p.getString("shape", null), p.getString("look", null), p::getBoolean)
+            of(p.getBoolean("on", false), p.getString("edge", null), p.getInt("place", 52), p.getInt("pace", 26), p.getString("slides", null), p.getBoolean("flick", true), p::getInt, p.getBoolean("float", false), p.getString("shape", null), p.getString("look", null), p::getBoolean)
         }
 
         fun save(ctx: Context, s: CursorStyle) = prefs(ctx).edit()
-            .putBoolean("on", s.on).putString("edge", s.edge.name).putInt("place", s.place).putInt("pace", s.pace).putString("slide", s.slide.name).putBoolean("flick", s.flick)
+            .putBoolean("on", s.on).putString("edge", s.edge.name).putInt("place", s.place).putInt("pace", s.pace).putString("slides", s.slide.name).putBoolean("flick", s.flick)
             .putInt("tall", s.tall).putInt("wide", s.wide).putInt("circle", s.circle).putBoolean("float", s.float).putInt("floatX", s.floatX).putInt("floatY", s.floatY)
             .putString("shape", s.shape.name).putInt("size", s.size).putInt("color", s.color).putString("look", s.look.name).putInt("clear", s.clear).putInt("circleColor", s.circleColor)
-            .putBoolean("press", s.press).putBoolean("move", s.move).putBoolean("shade", s.shade).putBoolean("leaves", s.leaves).putBoolean("buzz", s.buzz).apply()
+            .putBoolean("press", s.press).putBoolean("move", s.move).putBoolean("shade", s.shade).putBoolean("leaves", s.leaves).putBoolean("buzz", s.buzz).putBoolean("shot", s.shot).apply()
     }
 }
 
@@ -114,10 +118,11 @@ sealed interface Deed {
     /** A touch on the handle that was meant for what lies under it. */
     data class Through(val at: Spot) : Deed
     data class Hold(val at: Spot) : Deed
-    /** [ms] is the time that the thumb took. */
-    data class Drag(val path: List<Spot>, val ms: Long) : Deed
+    /** [ms] is the time that the thumb took. With [pick], it presses long before it moves. */
+    data class Drag(val path: List<Spot>, val ms: Long, val pick: Boolean) : Deed
     data object Back : Deed
-    data object Notifications : Deed
+    data object Top : Deed
+    data object Screenshot : Deed
 }
 
 /**
@@ -130,10 +135,17 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
     private var phase = Phase.NONE
     private var start = Spot(0f, 0f)
     private var last = start
+    private var seen = start
     private var began = 0L
     /** Whether the thumb came from the right. */
     private var right = style.edge != CursorEdge.LEFT
     private var trail = mutableListOf<Spot>()
+    private var slid = 0L
+    /** How far the thumb went on after the cursor met the top or the bottom. */
+    private var over = 0f
+    /** Whether the cursor has left the edge since it last did something there. */
+    private var free = true
+    private var pushed: Deed? = null
 
     /** Whether there is a cursor on the screen. */
     var shown = false
@@ -147,6 +159,9 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
     /** Whether the thumb is on the screen. */
     val touched get() = phase != Phase.NONE
     val held get() = phase == Phase.HELD || phase == Phase.DRAG
+    /** Whether a slide would now pick up, and not scroll. */
+    var picks = false
+        private set
     /** Where a drag will go. */
     val path: List<Spot> get() = trail
 
@@ -155,7 +170,11 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
         phase = Phase.NONE
         trail = mutableListOf()
         wake = null
+        pushed = null
     }
+
+    /** What came of pushing against an edge, once. */
+    fun push(): Deed? = pushed.also { pushed = null }
 
     /** Brings the cursor without a swipe, with the circle [at] a place, or where a thumb is likely to be. */
     fun summon(now: Long, at: Spot? = null) {
@@ -175,7 +194,7 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
 
     fun handleMove(x: Float, y: Float, now: Long) {
         if (phase != Phase.HANDLE) return
-        if (shown) steer(x, y) else {
+        if (shown) steer(x, y, now) else {
             last = Spot(x, y)
             // Without the flick there is nothing to wait for
             if (inward() > REACH * dp && (!style.flick || now - began >= CALL)) call()
@@ -204,15 +223,22 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
         wake = if (style.press || style.move) now + HOLD else null
     }
 
-    fun circleMove(x: Float, y: Float) {
-        val far = hypot(x - start.x, y - start.y) >= SLOP * dp
+    fun circleMove(x: Float, y: Float, now: Long = 0) {
+        // A thumb that rests on glass is never quite still
+        val far = hypot(x - start.x, y - start.y) >= (if (phase == Phase.PRESS) REST_SLOP else SLOP) * dp
+        seen = Spot(x, y)
         when (phase) {
             // From here on, so that the cursor doesn't jump by what it took to tell a slide from a tap
             Phase.PRESS -> if (far) { phase = Phase.MOVE; wake = null; last = Spot(x, y) }
-            Phase.MOVE -> steer(x, y)
-            Phase.HELD -> if (far) { phase = if (style.move) Phase.DRAG else Phase.MOVE; last = Spot(x, y) }
+            Phase.MOVE -> steer(x, y, now)
+            Phase.HELD -> if (far) {
+                phase = if (style.move) Phase.DRAG else Phase.MOVE
+                last = Spot(x, y)
+                slid = now
+                wake = null
+            }
             Phase.DRAG -> {
-                steer(x, y)
+                steer(x, y, now)
                 if (trail.last().let { hypot(cursor.x - it.x, cursor.y - it.y) } >= 2 * dp) trail += cursor
             }
             else -> {}
@@ -223,7 +249,7 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
         val deed = when (phase) {
             Phase.PRESS -> tap()
             Phase.HELD -> if (style.press) Deed.Hold(cursor) else tap()
-            Phase.DRAG -> if (trail.size > 1) Deed.Drag(if (trail.last() == cursor) trail else trail + cursor, now - began - HOLD) else null
+            Phase.DRAG -> if (trail.size > 1) Deed.Drag(if (trail.last() == cursor) trail else trail + cursor, now - slid, picks) else null
             else -> null
         }
         phase = Phase.NONE
@@ -232,7 +258,7 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
         return deed
     }
 
-    private fun tap() = if (style.shade && cursor.y < top) Deed.Notifications else Deed.Tap(cursor)
+    private fun tap() = if (style.shade && cursor.y < top) Deed.Top else Deed.Tap(cursor)
     private fun quiet(now: Long) = if (style.leaves) now + REST else null
 
     /** What happens without a touch. True if there is something new to see. */
@@ -240,10 +266,16 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
         if (now < (wake ?: return false)) return false
         wake = null
         when (phase) {
-            Phase.HANDLE -> if (inward() > REACH * dp) call() else return false
+            Phase.HANDLE -> if (shown) pushed = Deed.Screenshot.also { free = false } else if (inward() > REACH * dp) call() else return false
+            Phase.MOVE -> { pushed = Deed.Screenshot; free = false }
+            Phase.HELD -> picks = true
             Phase.PRESS -> {
                 phase = Phase.HELD
                 trail = mutableListOf(cursor)
+                // The place to start from is where the thumb is now, as it may have rolled a little
+                start = seen
+                picks = style.slide == CursorSlide.DRAG
+                if (style.move && style.slide == CursorSlide.BOTH) wake = now + PICK
             }
             Phase.NONE -> hide()
             else -> return false
@@ -257,6 +289,8 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
     private fun begin(x: Float, y: Float, now: Long, p: Phase) {
         start = Spot(x, y)
         last = start
+        seen = start
+        over = 0f
         began = now
         phase = p
     }
@@ -266,21 +300,40 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
     private fun call() {
         shown = true
         wake = null
+        free = true
+        over = 0f
         circle = last
         cursor = Spot((last.x + (if (right) -70 else 70) * dp).coerceIn(0f, w - 1), (last.y - 150 * dp).coerceIn(0f, h - 1))
     }
 
-    private fun steer(x: Float, y: Float) {
+    private fun steer(x: Float, y: Float, now: Long) {
         val pace = style.pace / 10f
+        val goal = cursor.y + (y - last.y) * pace
+        over += if (goal < 0) goal else if (goal > h - 1) goal - (h - 1) else 0f
         cursor = Spot((cursor.x + (x - last.x) * pace).coerceIn(0f, w - 1), (cursor.y + (y - last.y) * pace).coerceIn(0f, h - 1))
         circle = Spot((circle.x + x - last.x).coerceIn(0f, w - 1), (circle.y + y - last.y).coerceIn(0f, h - 1))
         last = Spot(x, y)
+        if (cursor.y >= 1 && cursor.y < h - 2) {
+            // Away from the edge again, or it was only a visit
+            over = 0f
+            if (phase != Phase.DRAG) wake = null
+            if (cursor.y > 40 * dp && cursor.y < h - 40 * dp) free = true
+        } else if (free && phase != Phase.DRAG) {
+            if (style.shade && over <= -PUSH * dp) { pushed = Deed.Top; free = false }
+            // Many buttons are at the bottom, so there it has to stay for a moment
+            else if (style.shot && over >= PUSH * dp && wake == null) wake = now + STAY
+        }
     }
 
     companion object {
         /** Until then, a swipe from the handle may still be a flick. */
         const val CALL = 200L
-        const val HOLD = 450L
+        const val HOLD = 400L
+        /** After this much longer, a slide picks up. */
+        const val PICK = 500L
+        const val STAY = 400L
+        private const val PUSH = 20
+        private const val REST_SLOP = 10
         /** The cursor goes away after this. */
         const val REST = 4000L
         private const val SLOP = 8

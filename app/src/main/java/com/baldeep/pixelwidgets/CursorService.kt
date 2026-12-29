@@ -29,6 +29,7 @@ import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import android.widget.Toast
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -41,7 +42,12 @@ import kotlin.math.roundToInt
  */
 class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferenceChangeListener {
     private val clock = Handler(Looper.getMainLooper())
-    private val tick = Runnable { if (hand?.time(SystemClock.uptimeMillis()) == true) { if (hand?.held == true) buzz(); show() } else plan() }
+    private val tick = Runnable {
+        if (hand?.time(SystemClock.uptimeMillis()) == true) { if (hand?.held == true) buzz(); show() } else plan()
+        hand?.push()?.let(::carryOut)
+    }
+    /** When the cursor last opened the panel at the top. Android doesn't say whether it is still open. */
+    private var opened = 0L
     private lateinit var windows: WindowManager
     private var style = CursorStyle()
     private var hand: CursorHand? = null
@@ -188,22 +194,22 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         }
         if (hand.shown && !before) buzz()
         show()
-        deed?.let(::carryOut)
+        (deed ?: hand.push())?.let(::carryOut)
     }
 
     private fun onPad(e: MotionEvent) {
         val hand = hand ?: return
         val deed = when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { hand.circleDown(e.rawX, e.rawY, e.eventTime); null }
-            MotionEvent.ACTION_MOVE -> { hand.circleMove(e.rawX, e.rawY); null }
+            MotionEvent.ACTION_MOVE -> { hand.circleMove(e.rawX, e.rawY, e.eventTime); null }
             MotionEvent.ACTION_UP -> hand.circleUp(e.eventTime)
             MotionEvent.ACTION_CANCEL -> { hand.hide(); null }
             // A touch elsewhere is for the app that it lands on, and the cursor makes way
-            MotionEvent.ACTION_OUTSIDE -> if (busy > 0 || SystemClock.uptimeMillis() < quietUntil) return else { hand.hide(); null }
+            MotionEvent.ACTION_OUTSIDE -> if (busy > 0 || SystemClock.uptimeMillis() < quietUntil) return else { hand.hide(); opened = 0; null }
             else -> return
         }
         show()
-        deed?.let(::carryOut)
+        (deed ?: hand.push())?.let(::carryOut)
     }
 
     private fun buzz() { if (style.buzz) (handles.firstOrNull() ?: float ?: picture)?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
@@ -250,35 +256,55 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     // --- What it does
 
     private fun carryOut(deed: Deed) {
+        if (deed is Deed.Tap || deed is Deed.Hold || deed == Deed.Back) opened = 0
         when (deed) {
             Deed.Back -> performGlobalAction(GLOBAL_ACTION_BACK)
-            Deed.Notifications -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+            Deed.Top -> {
+                val now = SystemClock.uptimeMillis()
+                buzz()
+                performGlobalAction(if (opened > 0 && now - opened < OPEN) GLOBAL_ACTION_QUICK_SETTINGS else GLOBAL_ACTION_NOTIFICATIONS)
+                opened = now
+            }
+            Deed.Screenshot -> shoot()
             is Deed.Tap -> { picture?.press(); touch(listOf(deed.at)) { play(stroke(listOf(deed.at), TAP)) } }
             is Deed.Through -> touch(listOf(deed.at)) { play(stroke(listOf(deed.at), TAP)) }
             is Deed.Hold -> { picture?.press(); touch(listOf(deed.at)) { play(stroke(listOf(deed.at), long())) } }
-            is Deed.Drag -> touch(deed.path) {
-                if (style.slide == CursorSlide.SWIPE) play(stroke(deed.path, deed.ms.coerceIn(150, 600)))
-                else {
-                    // Press, go, and stay a moment, so that what is dropped finds its place
-                    val press = stroke(deed.path.take(1), long(), more = true)
-                    val go = press.continueStroke(line(deed.path), 0, deed.ms.coerceIn(400, 1500), true)
-                    play(press, go, go.continueStroke(line(deed.path.takeLast(1)), 0, 300, false))
+            is Deed.Drag -> {
+                // Quick, as a touch of the person would end it
+                val before = if (deed.pick) long() else 0
+                val go = if (deed.pick) deed.ms.coerceIn(300, 1000) else deed.ms.coerceIn(120, 500)
+                val after = if (deed.pick) 150L else 0
+                touch(deed.path) {
+                    picture?.follow(deed.path, before, go, after)
+                    play(StrokeDescription(way(deed.path, before, go, after), 0, before + go + after)) {
+                        picture?.follow(emptyList(), 0, 0, 0)
+                        Toast.makeText(this, "A touch stopped the drag. Keep your thumb off until it is done.", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }
     }
 
-    private fun long() = ViewConfiguration.getLongPressTimeout() + 200L
-
-    /** Whole pixels, as Android compares where a stroke ends with where the next one starts. A lone spot needs a line to itself. */
-    private fun line(spots: List<Spot>) = Path().apply {
-        fun x(s: Spot) = s.x.roundToInt().toFloat()
-        fun y(s: Spot) = s.y.roundToInt().toFloat()
-        moveTo(x(spots[0]), y(spots[0]))
-        if (spots.size == 1) lineTo(x(spots[0]), y(spots[0])) else spots.drop(1).forEach { lineTo(x(it), y(it)) }
+    /** Takes a picture of the screen with nothing of the cursor on it. */
+    private fun shoot() {
+        buzz()
+        hand?.hide()
+        show()
+        val mine = handles + listOfNotNull(float)
+        mine.forEach { it.visibility = View.GONE }
+        clock.postDelayed({ performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT) }, 200)
+        clock.postDelayed({ mine.forEach { it.visibility = View.VISIBLE } }, 1500)
     }
 
-    private fun stroke(spots: List<Spot>, ms: Long, more: Boolean = false) = StrokeDescription(line(spots), 0, ms, more)
+    private fun long() = ViewConfiguration.getLongPressTimeout() + 100L
+
+    /** A lone spot needs a line to itself. */
+    private fun line(spots: List<Spot>) = Path().apply {
+        moveTo(spots[0].x, spots[0].y)
+        if (spots.size == 1) lineTo(spots[0].x, spots[0].y) else spots.drop(1).forEach { lineTo(it.x, it.y) }
+    }
+
+    private fun stroke(spots: List<Spot>, ms: Long) = StrokeDescription(line(spots), 0, ms)
 
     /** Runs [act], first letting touches through our own windows if they are in the way. */
     private fun touch(path: List<Spot>, act: () -> Unit) {
@@ -299,8 +325,8 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         if (now != p.flags) { p.flags = now; windows.updateViewLayout(v, p) }
     }
 
-    /** One stroke after the other. A touch of the person ends them early. */
-    private fun play(vararg strokes: StrokeDescription) {
+    /** A touch of the person ends it early, which calls [stopped]. */
+    private fun play(stroke: StrokeDescription, stopped: () -> Unit = {}) {
         val whose = hand
         fun over() {
             // The windows may have been made anew since
@@ -311,9 +337,9 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             hand?.rest(SystemClock.uptimeMillis())
             plan()
         }
-        val sent = dispatchGesture(GestureDescription.Builder().addStroke(strokes[0]).build(), object : GestureResultCallback() {
-            override fun onCompleted(g: GestureDescription?) = if (strokes.size > 1 && hand === whose) play(*strokes.drop(1).toTypedArray()) else over()
-            override fun onCancelled(g: GestureDescription?) = over()
+        val sent = dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), object : GestureResultCallback() {
+            override fun onCompleted(g: GestureDescription?) = over()
+            override fun onCancelled(g: GestureDescription?) { if (hand === whose) stopped(); over() }
         }, clock)
         if (!sent) over()
     }
@@ -322,6 +348,24 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         /** In dp. */
         const val FLOAT = 48
         private const val TAP = 40L
+        /** For so long, the panel at the top is taken to be still open. */
+        private const val OPEN = 15_000L
+
+        /**
+         * The way of a drag, with a stay of [before] at its start and of [after] at its end. Android goes along a path at one
+         * speed, so a stay is a tremble of one pixel that is as long as it needs to be.
+         */
+        fun way(spots: List<Spot>, before: Long, go: Long, after: Long) = Path().apply {
+            val speed = spots.zipWithNext { a, b -> hypot(b.x - a.x, b.y - a.y) }.sum() / go
+            fun stay(at: Spot, ms: Long) {
+                val x = if (at.x >= 1) at.x - 1 else at.x + 1
+                repeat((speed * ms / 2).roundToInt()) { lineTo(x, at.y); lineTo(at.x, at.y) }
+            }
+            moveTo(spots[0].x, spots[0].y)
+            stay(spots[0], before)
+            spots.drop(1).forEach { lineTo(it.x, it.y) }
+            stay(spots.last(), after)
+        }
 
         private var live: CursorService? = null
 
@@ -405,11 +449,42 @@ class CursorView(ctx: Context, private val style: CursorStyle) : View(ctx) {
     private var held = false
     private var trail = emptyList<Spot>()
     private var pressed = false
+    private var picks = false
+    /** A drag that is under way, and when it began. */
+    private var run = emptyList<Spot>()
+    private var since = 0L
+    private var stay = 0L
+    private var go = 0L
+    private var end = 0L
+
+    /** Goes along with a drag while Android carries it out. */
+    fun follow(path: List<Spot>, before: Long, ms: Long, after: Long) {
+        run = path
+        since = SystemClock.uptimeMillis()
+        stay = before
+        go = ms
+        end = before + ms + after
+        invalidate()
+    }
+
+    /** Where the drag is now, and null once it is done. */
+    private fun now(): Spot? {
+        val t = SystemClock.uptimeMillis() - since
+        if (run.size < 2 || t > end) { run = emptyList(); return null }
+        val steps = run.zipWithNext { a, b -> hypot(b.x - a.x, b.y - a.y) }
+        var left = ((t - stay).toFloat() / go).coerceIn(0f, 1f) * steps.sum()
+        steps.forEachIndexed { i, l ->
+            if (left <= l) return if (l == 0f) run[i] else Spot(run[i].x + (run[i + 1].x - run[i].x) * left / l, run[i].y + (run[i + 1].y - run[i].y) * left / l)
+            left -= l
+        }
+        return run.last()
+    }
 
     fun set(hand: CursorHand) {
         cursor = hand.cursor
         circle = hand.circle
         held = hand.held
+        picks = hand.picks
         trail = hand.path.toList()
         invalidate()
     }
@@ -422,12 +497,23 @@ class CursorView(ctx: Context, private val style: CursorStyle) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
+        val moving = now()
+        if (moving != null) postInvalidateOnAnimation()
         pen.circle(c, circle.x, circle.y, (style.circle / 2f - 3) * dp, style.look, if (held) warm else round, style.clear)
-        if (trail.size > 1) {
+        // Once it would pick up, a full spot in the middle says so
+        if (held && picks) {
+            paint.style = Paint.Style.FILL
+            paint.color = warm
+            c.drawCircle(circle.x, circle.y, 12 * dp, paint)
+        }
+        val line = if (moving != null) run else trail
+        if (line.size > 1) {
+            paint.style = Paint.Style.STROKE
             paint.color = warm
             paint.strokeWidth = 5 * dp
-            trail.zipWithNext { a, b -> c.drawLine(a.x, a.y, b.x, b.y, paint) }
+            line.zipWithNext { a, b -> c.drawLine(a.x, a.y, b.x, b.y, paint) }
         }
-        pen.cursor(c, cursor.x, cursor.y, style.shape, color, style.size / 100f * if (pressed) .7f else 1f)
+        val at = moving ?: cursor
+        pen.cursor(c, at.x, at.y, style.shape, color, style.size / 100f * if (pressed) .7f else 1f)
     }
 }

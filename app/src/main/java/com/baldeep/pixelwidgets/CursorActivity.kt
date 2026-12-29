@@ -184,19 +184,23 @@ fun CursorScreen(s: CursorStyle, allowed: Boolean, onBack: () -> Unit, onAllow: 
             Block {
                 Text("Features", style = MaterialTheme.typography.titleMedium)
                 Choice("Hold, then lift", "A long press where the cursor points", s.press) { onChange(s.copy(press = it)) }
-                Choice("Hold, then slide", "Moves things or scrolls. It happens when you lift", s.move) { onChange(s.copy(move = it)) }
+                Choice("Hold, then slide", "Scrolls or moves things. It happens when you lift", s.move) { onChange(s.copy(move = it)) }
                 if (s.move) {
                     Chips(CursorSlide.entries, { it.label }, { s.slide == it }) { onChange(s.copy(slide = it)) }
                     Text(
-                        if (s.slide == CursorSlide.DRAG) "It presses, waits, then moves. For example, to move an app icon to another spot."
-                        else "It moves right away. For example, to scroll a page or clear a notification.",
+                        when (s.slide) {
+                            CursorSlide.BOTH -> "Slide after the first buzz to scroll. Keep holding for a second buzz, then slide to move something, like an app icon."
+                            CursorSlide.DRAG -> "It presses, waits, then moves. For example, to move an app icon to another spot."
+                            CursorSlide.SWIPE -> "It moves right away. For example, to scroll a page or clear a notification."
+                        },
                         style = MaterialTheme.typography.bodyMedium, color = soft,
                     )
                 }
-                Choice("Tap at the very top", "Opens your notifications", s.shade) { onChange(s.copy(shade = it)) }
+                Choice("Push against the top", "Opens your notifications. Pull away and push again for Quick Settings", s.shade) { onChange(s.copy(shade = it)) }
+                Choice("Push against the bottom", "Takes a screenshot, once the cursor has stayed there for a moment", s.shot) { onChange(s.copy(shot = it)) }
                 Choice("Quick flick on the handle", "Goes back, as on the rest of the edge", s.flick) { onChange(s.copy(flick = it)) }
                 Choice("Goes away by itself", if (s.leaves) "After 4 seconds without a touch" else "It stays until you touch elsewhere", s.leaves) { onChange(s.copy(leaves = it)) }
-                Choice("Vibration", "When the cursor comes, and when a hold starts", s.buzz) { onChange(s.copy(buzz = it)) }
+                Choice("Vibration", "When the cursor comes, when a hold starts, and at the edges", s.buzz) { onChange(s.copy(buzz = it)) }
             }
             Block {
                 Text("The handle", style = MaterialTheme.typography.titleMedium)

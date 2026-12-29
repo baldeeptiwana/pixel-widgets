@@ -128,7 +128,7 @@ class CursorTest {
         h.circleMove(320f, 300f)
         h.circleUp(2200)
         h.circleDown(320f, 320f, 2300)
-        assertEquals(Deed.Notifications, h.circleUp(2350))
+        assertEquals(Deed.Top, h.circleUp(2350))
     }
 
     @Test
@@ -140,11 +140,11 @@ class CursorTest {
         assertEquals(Deed.Hold(Spot(250f, 350f)), h.circleUp(1600))
 
         h.circleDown(320f, 500f, 2000)
-        h.time(2450)
-        h.circleMove(311f, 500f)
-        h.circleMove(301f, 500f)
-        h.circleMove(301f, 510f)
-        assertEquals(Deed.Drag(listOf(Spot(250f, 350f), Spot(224f, 350f), Spot(224f, 376f)), 550), h.circleUp(3000))
+        h.time(2400)
+        h.circleMove(311f, 500f, 2500)
+        h.circleMove(301f, 500f, 2600)
+        h.circleMove(301f, 510f, 2700)
+        assertEquals(Deed.Drag(listOf(Spot(250f, 350f), Spot(224f, 350f), Spot(224f, 376f)), 500, false), h.circleUp(3000))
         assertTrue("the path is gone", h.path.isEmpty())
     }
 
@@ -282,23 +282,129 @@ class CursorTest {
         s.onUnbind(null)
     }
 
+    /** Where Android would touch, by its own reckoning, as time and place. */
+    private fun steps(g: android.accessibilityservice.GestureDescription): List<Pair<Long, Spot>> {
+        val made = Class.forName("android.accessibilityservice.GestureDescription\$MotionEventGenerator")
+            .getMethod("getGestureStepsFromGestureDescription", g.javaClass, Int::class.java).invoke(null, g, 8) as List<*>
+        return made.map { s ->
+            val p = (s!!.javaClass.getField("touchPoints").get(s) as Array<*>)[0]!!
+            s.javaClass.getField("timeSinceGestureStart").getLong(s) to Spot(p.javaClass.getField("mX").getFloat(p), p.javaClass.getField("mY").getFloat(p))
+        }
+    }
+
+    private fun drags(s: CursorService, hold: Long): android.accessibilityservice.GestureDescription {
+        call(s)
+        val pad = one<PadView>(s)!!
+        pad.send(MotionEvent.ACTION_DOWN, 340f, 480f)
+        // A thumb is never quite still
+        pad.send(MotionEvent.ACTION_MOVE, 345f, 488f)
+        later(hold)
+        listOf(325f, 310f, 290f).forEach { later(20); pad.send(MotionEvent.ACTION_MOVE, it, 488f) }
+        assertEquals("nothing while the thumb is down", 0, shadowOf(s).gesturesDispatched.size)
+        pad.send(MotionEvent.ACTION_UP, 290f, 488f)
+        return shadowOf(s).gesturesDispatched.single().description()
+    }
+
     @Test
-    fun aDragIsAPressAWayAndAStop() {
+    fun afterALongHoldASlidePicksUpAndDrops() {
+        val s = service().get()
+        val all = steps(drags(s, 950))
+        val (from, to) = all.first().second to all.last().second
+        assertTrue("goes somewhere", from.x - to.x > 60 * dp)
+        val press = android.view.ViewConfiguration.getLongPressTimeout()
+        all.filter { it.first <= press + 80 }.forEach { assertEquals("stays until it is picked up, at ${it.first}", from.x, it.second.x, 2f) }
+        all.filter { it.first >= all.last().first - 130 }.forEach { assertEquals("stays to be dropped", to.x, it.second.x, 2f) }
+        s.onUnbind(null)
+    }
+
+    @Test
+    fun afterAShortHoldASlideScrolls() {
+        val s = service().get()
+        val all = steps(drags(s, 450))
+        assertTrue("at once", all.first { it.first >= 40 }.second.x < all.first().second.x - 10 * dp)
+        assertTrue(all.last().first <= 500)
+        s.onUnbind(null)
+    }
+
+    @Test
+    fun theOtherChoicesNeedNoSecondBuzz() {
+        val drag = called(CursorStyle(slide = CursorSlide.DRAG)).holds(true) as Deed.Drag
+        assertTrue(drag.pick)
+        val swipe = called(CursorStyle(slide = CursorSlide.SWIPE))
+        swipe.circleDown(320f, 500f, 1000)
+        assertTrue(swipe.time(1400))
+        assertFalse(swipe.time(5000))
+        assertFalse(swipe.picks)
+    }
+
+    @Test
+    fun aPushAgainstTheTopIsNotJustAVisit() {
+        val h = called()
+        h.circleDown(320f, 500f, 1000)
+        h.circleMove(320f, 480f, 1010)
+        h.circleMove(320f, 345f, 1020)
+        assertEquals(0f, h.cursor.y)
+        assertNull("it only got there", h.push())
+        h.circleMove(320f, 335f, 1030)
+        assertEquals(Deed.Top, h.push())
+        h.circleMove(320f, 300f, 1040)
+        assertNull("once", h.push())
+        h.circleMove(320f, 330f, 1050)
+        h.circleMove(320f, 290f, 1060)
+        assertEquals("and again after it left", Deed.Top, h.push())
+        val off = called(CursorStyle(shade = false))
+        off.circleDown(320f, 500f, 1000)
+        off.circleMove(320f, 480f, 1010)
+        off.circleMove(320f, 200f, 1020)
+        assertNull(off.push())
+    }
+
+    @Test
+    fun aScreenshotTakesAStayAtTheBottom() {
+        fun down(s: CursorStyle) = called(s).apply { circleDown(320f, 500f, 1000); circleMove(320f, 520f, 1010); circleMove(320f, 760f, 1020) }
+        assertNull("off at first", down(CursorStyle()).wake)
+        val h = down(CursorStyle(shot = true))
+        assertEquals(899f, h.cursor.y)
+        assertTrue(h.time(1420))
+        assertEquals(Deed.Screenshot, h.push())
+        h.circleMove(320f, 790f, 1500)
+        assertNull("once", h.wake)
+        val visit = down(CursorStyle(shot = true))
+        visit.circleMove(320f, 740f, 1200)
+        assertNull(visit.wake)
+        assertNull(visit.push())
+    }
+
+    @Test
+    fun theTopOpensNotificationsThenQuickSettings() {
         val s = service().get()
         call(s)
         val pad = one<PadView>(s)!!
         pad.send(MotionEvent.ACTION_DOWN, 340f, 480f)
-        later(500)
-        listOf(325f, 310f, 290f).forEach { pad.send(MotionEvent.ACTION_MOVE, it, 480f) }
-        assertEquals("nothing while the thumb is down", 0, shadowOf(s).gesturesDispatched.size)
-        pad.send(MotionEvent.ACTION_UP, 290f, 480f)
-        for (i in 0..2) {
-            val g = shadowOf(s).gesturesDispatched
-            assertEquals(i + 1, g.size)
-            assertEquals(i < 2, g[i].description().getStroke(0).willContinue())
-            g[i].callback().onCompleted(g[i].description())
-        }
-        assertEquals(3, shadowOf(s).gesturesDispatched.size)
+        pad.send(MotionEvent.ACTION_MOVE, 340f, 460f)
+        pad.send(MotionEvent.ACTION_MOVE, 340f, 300f)
+        pad.send(MotionEvent.ACTION_MOVE, 340f, 330f)
+        pad.send(MotionEvent.ACTION_MOVE, 340f, 280f)
+        assertEquals(listOf(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS), shadowOf(s).globalActionsPerformed)
+        s.onUnbind(null)
+    }
+
+    @Test
+    fun aScreenshotShowsNothingOfTheCursor() {
+        val s = service(CursorStyle(on = true, shot = true, float = true)).get()
+        call(s)
+        val pad = one<PadView>(s)!!
+        pad.send(MotionEvent.ACTION_DOWN, 340f, 480f)
+        pad.send(MotionEvent.ACTION_MOVE, 340f, 500f)
+        pad.send(MotionEvent.ACTION_MOVE, 340f, 800f)
+        later(450)
+        assertNull(one<CursorView>(s))
+        assertTrue(windows(s).none { it.visibility == View.VISIBLE })
+        assertEquals(0, shadowOf(s).globalActionsPerformed.size)
+        later(250)
+        assertEquals(listOf(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT), shadowOf(s).globalActionsPerformed)
+        later(1500)
+        assertTrue(windows(s).all { it.visibility == View.VISIBLE })
         s.onUnbind(null)
     }
 
@@ -417,7 +523,7 @@ class CursorTest {
 
     @Test
     fun aBackupKeepsTheOptionsAndNotTheSwitch() {
-        val mine = CursorStyle(true, CursorEdge.BOTH, 40, 35, CursorSlide.SWIPE, false, 90, 30, 140, true, 100, 200, CursorShape.RING, 150, CursorPen.PHONE, CircleLook.DOTS, 40, 0xFF336699.toInt(), false, false, false, false, false)
+        val mine = CursorStyle(true, CursorEdge.BOTH, 40, 35, CursorSlide.SWIPE, false, 90, 30, 140, true, 100, 200, CursorShape.RING, 150, CursorPen.PHONE, CircleLook.DOTS, 40, 0xFF336699.toInt(), false, false, false, false, false, true)
         CursorStyle.save(ctx, mine)
         val file = Backup.make(ctx).toJson()
         CursorStyle.save(ctx, CursorStyle())
