@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +48,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -131,6 +135,18 @@ fun SpeedScreen(s: SpeedStyle, blocked: Boolean, onBack: () -> Unit, onAllow: ()
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Group("Speed to show") { Chips(SpeedShow.entries, { it.label }, { s.show == it }) { onChange(s.copy(show = it)) } }
                     if (s.show == SpeedShow.SMART) Text("Shows whichever is higher, with an arrow: down for download, up for upload.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Group("Font") {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(s.font == null, { onChange(s.copy(font = null)) }, { Text("Automatic", fontFamily = remember { FontFamily(PhoneFont.typeface()) }) })
+                            WidgetFont.entries.forEach { f ->
+                                FilterChip(s.font == f, { onChange(s.copy(font = f)) }, { Text(f.label, fontFamily = remember(f) { FontFamily(Font(f.fonts[1])) }) })
+                            }
+                        }
+                    }
+                    Text(
+                        if (s.font == null) "The font that your phone's notifications use." else "For the icon only. Android writes the swipe-down view in the phone's own font.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Group("Units") { Chips(listOf(false, true), { if (it) "Mbps" else "MB/s" }, { s.bits == it }) { onChange(s.copy(bits = it)) } }
                     Group("When nothing is loading") { Chips(listOf(false, true), { if (it) "Small dot" else "Show 0" }, { s.dot == it }) { onChange(s.copy(dot = it)) } }
                     Group("Update every") { Chips(listOf(1, 2, 5), { "$it sec" }, { s.seconds == it }) { onChange(s.copy(seconds = it)) } }
@@ -150,22 +166,22 @@ fun SpeedPreview(s: SpeedStyle, modifier: Modifier = Modifier) = Column(modifier
     fun sign(n: Long, up: Boolean) = SpeedSign(SpeedText.of(n, s.bits, s.show == SpeedShow.SMART), up.takeIf { s.show == SpeedShow.SMART })
     when (s.show) {
         SpeedShow.SMART -> {
-            Example(sign(1_200_000, false), "while downloading")
-            Example(sign(840_000, true), "while uploading")
+            Example(sign(1_200_000, false), s.font, "while downloading")
+            Example(sign(840_000, true), s.font, "while uploading")
         }
-        SpeedShow.DOWN -> Example(sign(1_200_000, false), "while downloading")
-        SpeedShow.UP -> Example(sign(840_000, true), "while uploading")
-        SpeedShow.TOTAL -> Example(sign(1_284_000, false), "while loading")
+        SpeedShow.DOWN -> Example(sign(1_200_000, false), s.font, "while downloading")
+        SpeedShow.UP -> Example(sign(840_000, true), s.font, "while uploading")
+        SpeedShow.TOTAL -> Example(sign(1_284_000, false), s.font, "while loading")
     }
-    Example(if (s.dot) null else sign(0, false), "when nothing is loading")
+    Example(if (s.dot) null else sign(0, false), s.font, "when nothing is loading")
 }
 
 @Composable
-private fun Example(sign: SpeedSign?, words: String) {
+private fun Example(sign: SpeedSign?, font: WidgetFont?, words: String) {
     val ctx = LocalContext.current
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("3:22", style = MaterialTheme.typography.titleSmall, color = Color.White)
-        Image(remember(sign) { SpeedIcon.draw(ctx, sign).asImageBitmap() }, sign?.text?.toString() ?: "A small dot", Modifier.size(24.dp))
+        Text("3:22", style = MaterialTheme.typography.titleSmall, color = Color.White, fontFamily = remember { FontFamily(PhoneFont.typeface()) })
+        Image(remember(sign, font) { SpeedIcon.draw(ctx, sign, font).asImageBitmap() }, sign?.text?.toString() ?: "A small dot", Modifier.size(24.dp))
         Text(words, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB4C8CD))
     }
 }

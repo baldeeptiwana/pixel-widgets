@@ -1,5 +1,6 @@
 package com.baldeep.pixelwidgets
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,11 +12,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -29,27 +33,51 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.TypefaceSpan
 import android.util.Log
 import android.widget.RemoteViews
+
+/**
+ * The font that this phone writes its notification titles in. Each maker sets it in Android's own resources, under a name
+ * that is not promised to apps, so where it is missing the plain system font stands in.
+ */
+object PhoneFont {
+    @SuppressLint("DiscouragedApi")
+    private fun name(key: String, plain: String): String {
+        val r = Resources.getSystem()
+        val id = r.getIdentifier(key, "string", "android")
+        return (if (id == 0) "" else r.getString(id)).ifEmpty { plain }
+    }
+
+    val title get() = name("config_headlineFontFamilyMedium", "sans-serif-medium")
+    val body get() = name("config_bodyFontFamily", "sans-serif")
+
+    fun typeface(): Typeface = Typeface.create(title, Typeface.NORMAL)
+}
 
 /** The number as an icon. Android shows only its shape, in white or black as the status bar needs. */
 object SpeedIcon {
     /** [sign] is null for the dot. */
-    fun draw(ctx: Context, sign: SpeedSign?): Bitmap {
+    fun draw(ctx: Context, sign: SpeedSign?, font: WidgetFont? = null): Bitmap {
         // Android gives an icon 24 dp
         val size = (24 * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(24)
         val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = ctx.resources.getFont(R.font.google_b) }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = font?.let { ctx.resources.getFont(it.fonts[2]) } ?: PhoneFont.typeface() }
         if (sign == null) {
             c.drawCircle(size / 2f, size / 2f, size * 0.14f, p)
             return b
         }
+        val bounds = Rect()
         val arrow = if (sign.up == null) 0f else size * 0.27f
         fun line(text: String, height: Float, bottom: Float, left: Float) {
-            // Digits stand 0.7 of the text size high
-            p.textSize = height / 0.7f
+            // Fonts differ in how much of the text size a digit fills
             p.textScaleX = 1f
+            p.textSize = 100f
+            p.getTextBounds("0", 0, 1, bounds)
+            p.textSize = 100f * height / bounds.height().coerceAtLeast(1)
             p.textScaleX = ((size - left) * 0.98f / p.measureText(text)).coerceAtMost(1f)
             c.drawText(text, left + (size - left) / 2, bottom, p)
         }
@@ -196,7 +224,7 @@ class SpeedService : Service() {
     private fun post(always: Boolean) {
         val r = meter.reading()
         // To draw the same again would only cost battery
-        val now = listOf(icon(r), SpeedText.of(r.down, style.bits), SpeedText.of(r.up, style.bits), SpeedText.size(r.wifi), SpeedText.size(r.mobile))
+        val now = listOf(icon(r), style.font, SpeedText.of(r.down, style.bits), SpeedText.of(r.up, style.bits), SpeedText.size(r.wifi), SpeedText.size(r.mobile))
         if (!always && now == shown) return
         shown = now
         getSystemService(NotificationManager::class.java).notify(ID, build(r))
@@ -214,7 +242,7 @@ class SpeedService : Service() {
         return if (style.dot && n < QUIET) null else SpeedSign(SpeedText.of(n, style.bits, smart), turn.up.takeIf { smart })
     }
 
-    private fun build(r: SpeedReading) = notification(this, r, icon(r), style.bits)
+    private fun build(r: SpeedReading) = notification(this, r, icon(r), style)
 
     companion object {
         const val CHANNEL = "speed"
@@ -251,19 +279,30 @@ class SpeedService : Service() {
             return m.areNotificationsEnabled() && m.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
         }
 
-        fun notification(ctx: Context, r: SpeedReading, icon: SpeedSign?, bits: Boolean): Notification {
+        fun notification(ctx: Context, r: SpeedReading, icon: SpeedSign?, style: SpeedStyle): Notification {
+            val bits = style.bits
             val down = SpeedText.of(r.down, bits).toString()
             val up = SpeedText.of(r.up, bits).toString()
+            // Android lets a notification use only the phone's fonts, and not the app's
+            val title = PhoneFont.title
+            val body = PhoneFont.body
             val big = RemoteViews(ctx.packageName, R.layout.speed_big).apply {
-                setTextViewText(R.id.speed_down, down)
-                setTextViewText(R.id.speed_up, up)
-                setTextViewText(R.id.speed_wifi, SpeedText.size(r.wifi))
-                setTextViewText(R.id.speed_mobile, SpeedText.size(r.mobile))
+                fun say(id: Int, words: String, family: String) =
+                    setTextViewText(id, SpannableString(words).apply { setSpan(TypefaceSpan(family), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) })
+                say(R.id.speed_down, down, title)
+                say(R.id.speed_up, up, title)
+                say(R.id.speed_wifi, SpeedText.size(r.wifi), body)
+                say(R.id.speed_mobile, SpeedText.size(r.mobile), body)
+                say(R.id.speed_down_name, "Download", body)
+                say(R.id.speed_up_name, "Upload", body)
+                say(R.id.speed_today, "Used today", title)
+                say(R.id.speed_wifi_name, "Wi-Fi", body)
+                say(R.id.speed_mobile_name, "Mobile data", body)
             }
             val open = PendingIntent.getActivity(ctx, 41, Intent(ctx, SpeedActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             val off = PendingIntent.getService(ctx, 42, Intent(ctx, SpeedService::class.java).setAction(OFF), PendingIntent.FLAG_IMMUTABLE)
             return Notification.Builder(ctx, CHANNEL)
-                .setSmallIcon(Icon.createWithBitmap(SpeedIcon.draw(ctx, icon)))
+                .setSmallIcon(Icon.createWithBitmap(SpeedIcon.draw(ctx, icon, style.font)))
                 .setContentTitle("Network speed")
                 .setContentText("Down $down · Up $up")
                 .setStyle(Notification.DecoratedCustomViewStyle())

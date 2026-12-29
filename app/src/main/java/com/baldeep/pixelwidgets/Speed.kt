@@ -22,6 +22,8 @@ data class SpeedStyle(
     /** A small dot in place of the number while next to nothing is loading. */
     val dot: Boolean = false,
     val seconds: Int = 2,
+    /** Null for the phone's own font. */
+    val font: WidgetFont? = null,
 ) {
     companion object {
         fun prefs(ctx: Context): SharedPreferences = ctx.getSharedPreferences("speed", Context.MODE_PRIVATE)
@@ -31,11 +33,12 @@ data class SpeedStyle(
                 p.getBoolean("on", false),
                 SpeedShow.entries.firstOrNull { it.name == p.getString("show", null) } ?: SpeedShow.SMART,
                 p.getBoolean("bits", false), p.getBoolean("dot", false), p.getInt("seconds", 2).coerceIn(1, 60),
+                WidgetFont.entries.firstOrNull { it.name == p.getString("font", null) },
             )
         }
 
         fun save(ctx: Context, s: SpeedStyle) = prefs(ctx).edit()
-            .putBoolean("on", s.on).putString("show", s.show.name).putBoolean("bits", s.bits).putBoolean("dot", s.dot).putInt("seconds", s.seconds).apply()
+            .putBoolean("on", s.on).putString("show", s.show.name).putBoolean("bits", s.bits).putBoolean("dot", s.dot).putInt("seconds", s.seconds).putString("font", s.font?.name).apply()
     }
 }
 

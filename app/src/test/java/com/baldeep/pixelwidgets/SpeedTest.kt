@@ -147,6 +147,18 @@ class SpeedTest {
         assertFalse("idle holds", see(0, 0))
     }
 
+    @Test
+    fun theFontIsKeptAndAutomaticIsThePhones() {
+        assertNull(SpeedStyle.load(ctx).font)
+        SpeedStyle.save(ctx, SpeedStyle(font = WidgetFont.OUTFIT))
+        assertEquals(WidgetFont.OUTFIT, SpeedStyle.load(ctx).font)
+        SpeedStyle.save(ctx, SpeedStyle())
+        assertNull(SpeedStyle.load(ctx).font)
+        // What Android's own resources say, which each maker fills in
+        assertEquals("sans-serif-medium", PhoneFont.title)
+        assertEquals("sans-serif", PhoneFont.body)
+    }
+
     private fun service() = Robolectric.buildService(SpeedService::class.java, Intent(ctx, SpeedService::class.java))
     private fun allow() = shadowOf(ctx).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
@@ -182,11 +194,12 @@ class SpeedTest {
     @Test
     fun pictures() {
         captureRoboImage("build/pictures/speed-options.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(on = true), false, {}, {}, {}) } } }
-        captureRoboImage("build/pictures/speed-blocked.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(show = SpeedShow.UP, bits = true, dot = true, seconds = 5), true, {}, {}, {}) } } }
+        captureRoboImage("build/pictures/speed-blocked.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(show = SpeedShow.UP, bits = true, dot = true, seconds = 5, font = WidgetFont.FREDOKA), true, {}, {}, {}) } } }
         captureRoboImage("build/pictures/speed-icons.png") {
             val c = LocalContext.current
             Row(Modifier.background(androidx.compose.ui.graphics.Color(0xFF14303A)).padding(12.dp)) {
-                listOf(0L, 84_000L, 888_000L, 1_200_000L, 48_000_000L).forEach { n -> listOf(null, false, true).forEach { up -> Image(SpeedIcon.draw(c, SpeedSign(SpeedText.of(n, false, up != null), up)).asImageBitmap(), null, Modifier.padding(2.dp).size(24.dp)) } }
+                listOf(84_000L, 1_200_000L).forEach { n -> listOf(null, false, true).forEach { up -> Image(SpeedIcon.draw(c, SpeedSign(SpeedText.of(n, false, up != null), up)).asImageBitmap(), null, Modifier.padding(2.dp).size(24.dp)) } }
+                WidgetFont.entries.forEach { f -> Image(SpeedIcon.draw(c, SpeedSign(SpeedText.of(840_000, false, true), true), f).asImageBitmap(), null, Modifier.padding(2.dp).size(24.dp)) }
                 Image(SpeedIcon.draw(c, null).asImageBitmap(), null, Modifier.size(24.dp))
             }
         }
@@ -194,7 +207,7 @@ class SpeedTest {
 
     @Test
     fun theOpenNotificationHasAllNumbers() {
-        val n = SpeedService.notification(ctx, SpeedReading(1_200_000, 84_000, 2_400_000_000, 310_000_000), SpeedSign(SpeedText.of(1_200_000, false), false), false)
+        val n = SpeedService.notification(ctx, SpeedReading(1_200_000, 84_000, 2_400_000_000, 310_000_000), SpeedSign(SpeedText.of(1_200_000, false), false), SpeedStyle())
         val v = n.bigContentView.apply(ctx, FrameLayout(ctx))
         fun text(id: Int) = v.findViewById<TextView>(id).text.toString()
         assertEquals(listOf("1.2 MB/s", "84 KB/s", "2.4 GB", "310 MB"), listOf(R.id.speed_down, R.id.speed_up, R.id.speed_wifi, R.id.speed_mobile).map(::text))

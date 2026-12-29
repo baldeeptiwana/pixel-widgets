@@ -4,22 +4,22 @@
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:baselineAligned="false">
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/speed_down" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+            <TextView android:id="@+id/speed_down_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
             <TextView android:id="@+id/speed_down" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" android:textSize="22sp" />
         </LinearLayout>
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/speed_up" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+            <TextView android:id="@+id/speed_up_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
             <TextView android:id="@+id/speed_up" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" android:textSize="22sp" />
         </LinearLayout>
     </LinearLayout>
 
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="@string/speed_today" android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" />
+    <TextView android:id="@+id/speed_today" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/speed_wifi" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+        <TextView android:id="@+id/speed_wifi_name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
         <TextView android:id="@+id/speed_wifi" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/speed_mobile" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+        <TextView android:id="@+id/speed_mobile_name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
         <TextView android:id="@+id/speed_mobile" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
     </LinearLayout>
 </LinearLayout>
