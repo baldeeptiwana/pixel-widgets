@@ -1,8 +1,16 @@
 package com.baldeep.pixelwidgets
 
+import android.app.Activity
+import android.app.PendingIntent
+import android.app.StatusBarManager
+import android.content.ComponentName
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.provider.Settings
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -24,7 +32,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -63,10 +70,34 @@ class CursorActivity : ComponentActivity() {
                 BarColors()
                 Surface(Modifier.fillMaxSize()) {
                     val state = rememberCursor()
-                    CursorScreen(state.style, state.allowed, { toFirstScreen() }, state.open, { openAppInfo(this) }, state.giveUp, state.change)
+                    CursorScreen(state.style, state.allowed, { toFirstScreen() }, state.open, { openAppInfo(this) }, state.giveUp, ::addTile, { startActivity(Intent(Settings.ACTION_SETTINGS)) }, state.change)
                 }
             }
         }
+    }
+
+    /** Android asks the person itself, and does nothing if the tile is there already. */
+    private fun addTile() = getSystemService(StatusBarManager::class.java).requestAddTileService(
+        ComponentName(this, CursorTile::class.java), getString(R.string.cursor_tile), Icon.createWithResource(this, R.drawable.ic_cursor), mainExecutor,
+    ) { if (it == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) Toast.makeText(this, "The tile is already there", Toast.LENGTH_SHORT).show() }
+}
+
+/** In the Quick Settings. Without the cursor turned on, it opens the options. */
+class CursorTile : TileService() {
+    override fun onStartListening() { qsTile?.apply { state = Tile.STATE_INACTIVE; updateTile() } }
+
+    override fun onClick() {
+        if (CursorService.callFromTile() || isLocked) return
+        startActivityAndCollapse(PendingIntent.getActivity(this, 0, Intent(this, CursorActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
+    }
+}
+
+/** Shows nothing itself: the app's shortcut, which Quick Tap can open too, starts it to call the cursor. */
+class CursorCallActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (!CursorService.call()) startActivity(Intent(this, CursorActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
     }
 }
 
@@ -110,12 +141,12 @@ fun CursorAsk(onNo: () -> Unit, onYes: () -> Unit) = AlertDialog(
 )
 
 @Composable
-fun CursorScreen(s: CursorStyle, allowed: Boolean, onBack: () -> Unit, onAllow: () -> Unit, onInfo: () -> Unit, onGiveUp: () -> Unit, onChange: (CursorStyle) -> Unit) {
+fun CursorScreen(s: CursorStyle, allowed: Boolean, onBack: () -> Unit, onAllow: () -> Unit, onInfo: () -> Unit, onGiveUp: () -> Unit, onTile: () -> Unit = {}, onGestures: () -> Unit = {}, onChange: (CursorStyle) -> Unit) {
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     val works = s.on && allowed
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back") }
+            IconButton(onClick = onBack) { androidx.compose.material3.Icon(painterResource(R.drawable.ic_back), "Back") }
             Text("One-handed cursor", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -149,21 +180,41 @@ fun CursorScreen(s: CursorStyle, allowed: Boolean, onBack: () -> Unit, onAllow: 
                 }
             }
             Block {
+                Text("The handle", style = MaterialTheme.typography.titleMedium)
                 Group("Edge") { Chips(CursorEdge.entries, { it.label }, { s.edge == it }) { onChange(s.copy(edge = it)) } }
-                Slide("Handle position", s.place, CursorStyle.PLACES, { if (it < 40) "High" else if (it <= 60) "Middle" else "Low" }) { onChange(s.copy(place = it)) }
-                if (s.place > 60) Text("Down here, the handle covers the edge of the keyboard.", style = MaterialTheme.typography.bodyMedium, color = soft)
+                if (s.edge == CursorEdge.NONE) Text("Call the cursor in one of the other ways below.", style = MaterialTheme.typography.bodyMedium, color = soft)
+                else {
+                    Slide("Handle position", s.place, CursorStyle.PLACES, { if (it < 40) "High" else if (it <= 60) "Middle" else "Low" }) { onChange(s.copy(place = it)) }
+                    Slide("Handle length", s.tall, CursorStyle.TALLS, { "${it / 2}%" }) { onChange(s.copy(tall = it)) }
+                    Slide("Handle width", s.wide, CursorStyle.WIDES, { "${it * 100 / CursorStyle.WIDES.last}%" }) { onChange(s.copy(wide = it)) }
+                    Text("The width is the strip that feels your thumb. At 100%, the handle is as long as Android allows, as the rest of the edge is for Back.", style = MaterialTheme.typography.bodyMedium, color = soft)
+                    if (s.place > 60) Text("Down here, the handle covers the edge of the keyboard.", style = MaterialTheme.typography.bodyMedium, color = soft)
+                    Choice("Quick flick goes back", "On the handle, as on the rest of the edge", s.flick) { onChange(s.copy(flick = it)) }
+                }
+            }
+            Block {
+                Text("The circle and the cursor", style = MaterialTheme.typography.titleMedium)
+                Slide("Circle size", s.circle, CursorStyle.CIRCLES, { "${it * 100 / CursorStyle().circle}%" }) { onChange(s.copy(circle = it)) }
                 Slide("Cursor speed", s.pace, CursorStyle.PACES, { "${it / 10}.${it % 10}×" }) { onChange(s.copy(pace = it)) }
                 Group("Hold, then slide") { Chips(CursorSlide.entries, { it.label }, { s.slide == it }) { onChange(s.copy(slide = it)) } }
                 Text(
                     if (s.slide == CursorSlide.DRAG) "Presses long first, then moves. For app icons, sliders and text." else "Moves at once. For scrolling, turning pages and clearing notifications.",
                     style = MaterialTheme.typography.bodyMedium, color = soft,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Quick flick goes back", style = MaterialTheme.typography.titleSmall)
-                        Text("On the handle, as on the rest of the edge", style = MaterialTheme.typography.bodyMedium, color = soft)
-                    }
-                    Switch(s.flick, { onChange(s.copy(flick = it)) }, Modifier.semantics { contentDescription = "Quick flick goes back" })
+            }
+            Block {
+                Text("Other ways to call it", style = MaterialTheme.typography.titleMedium)
+                Choice("Floating button", "Over all apps. Drag it anywhere, tap it for the cursor", s.float) { onChange(s.copy(float = it)) }
+                Group("Quick Settings tile") {
+                    Text("Swipe down from the top and tap it.", style = MaterialTheme.typography.bodyMedium, color = soft)
+                    FilledTonalButton(onClick = onTile) { Text("Add the tile") }
+                }
+                Group("Two taps on the back of the phone") {
+                    Text("In Android's settings: System, Gestures, Quick Tap. Choose Open app, tap the gear next to it, then the gear next to Pixel Widgets, and choose Show cursor.", style = MaterialTheme.typography.bodyMedium, color = soft)
+                    FilledTonalButton(onClick = onGestures) { Text("Open Android's settings") }
+                }
+                Group("An icon of its own") {
+                    Text("Touch and hold the Pixel Widgets icon, then drag Show cursor to your Home screen.", style = MaterialTheme.typography.bodyMedium, color = soft)
                 }
             }
             if (!s.on && allowed) Block {
@@ -190,6 +241,15 @@ private val HOW = listOf(
 )
 
 @Composable
+private fun Choice(title: String, about: String, on: Boolean, set: (Boolean) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Switch(on, set, Modifier.semantics { contentDescription = title })
+}
+
+@Composable
 private fun Block(content: @Composable () -> Unit) = Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { content() }
 }
@@ -210,7 +270,7 @@ fun cursorExtra(s: CursorStyle, allowed: Boolean, flip: (Boolean) -> Unit, open:
 @Composable
 private fun CursorPicture(edge: CursorEdge) = Canvas(Modifier.size(96.dp, 56.dp)) {
     val u = size.width / 96
-    fun x(v: Float) = (if (edge == CursorEdge.RIGHT) v else 96 - v) * u
+    fun x(v: Float) = (if (edge != CursorEdge.LEFT) v else 96 - v) * u
     drawRoundRect(Color(0xFF14303A), Offset.Zero, size, CornerRadius(12 * u))
     drawCircle(Color(0x55B4C5FF), 12 * u, Offset(x(68f), 36 * u))
     drawCircle(Color(0xFFB4C5FF), 12 * u, Offset(x(68f), 36 * u), style = Stroke(1.5f * u))

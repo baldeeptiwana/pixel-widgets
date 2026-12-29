@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Also what Quick Tap offers behind the gear next to the app -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@drawable/shortcut_cursor"
+        android:shortcutId="cursor"
+        android:shortcutShortLabel="@string/cursor_show">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.baldeep.pixelwidgets.CursorCallActivity"
+            android:targetPackage="com.baldeep.pixelwidgets" />
+    </shortcut>
+</shortcuts>

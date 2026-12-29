@@ -171,7 +171,14 @@ class CursorTest {
     }
 
     @Test
-    fun theHandleStaysWithinWhatAndroidGives() = listOf(300f, 411f, 923f, 1400f).forEach { assertTrue(CursorService.handleHeight(it) <= 200f) }
+    fun withoutASwipeItComesWhereTheThumbIs() {
+        val h = hand()
+        h.summon(1000)
+        assertEquals(Spot(320f, 558f), h.circle)
+        assertEquals(5000L, h.wake)
+        h.summon(1000, Spot(50f, 600f))
+        assertEquals("on the left it points inward, too", Spot(120f, 450f), h.cursor)
+    }
 
     // --- The service, with Android's windows
 
@@ -299,11 +306,67 @@ class CursorTest {
         s.onUnbind(null)
     }
 
+    @Test
+    fun bothEdgesAndTheSizesThatWereChosen() {
+        val s = service(CursorStyle(on = true, edge = CursorEdge.BOTH, tall = 90, wide = 32)).get()
+        val all = windows(s).filterIsInstance<HandleView>().map { it.layoutParams as LayoutParams }
+        assertEquals(2, all.size)
+        all.forEach { assertEquals(90f, it.height / dp, 1f); assertEquals(32f, it.width / dp, 1f) }
+        CursorStyle.save(ctx, CursorStyle(on = true, edge = CursorEdge.NONE, circle = 150))
+        later(10)
+        assertNull(one<HandleView>(s))
+        assertEquals("the new circle shows itself", 150f, one<PadView>(s)!!.layoutParams.width / dp, 1f)
+        s.onUnbind(null)
+    }
+
+    @Test
+    fun theFloatingButtonMovesAndCalls() {
+        val s = service(CursorStyle(on = true, edge = CursorEdge.NONE, float = true)).get()
+        val b = one<FloatView>(s)!!
+        fun middle() = (b.layoutParams as LayoutParams).let { Spot((it.x + it.width / 2f) / dp, (it.y + it.height / 2f) / dp) }
+        val at = middle()
+        b.send(MotionEvent.ACTION_DOWN, at.x, at.y)
+        b.send(MotionEvent.ACTION_MOVE, at.x - 100, at.y - 200)
+        b.send(MotionEvent.ACTION_UP, at.x - 100, at.y - 200)
+        assertNull(one<CursorView>(s))
+        assertEquals(at.x - 100, middle().x, 1f)
+        assertEquals((at.x - 100) * 1000 / 411, CursorStyle.load(ctx).floatX.toFloat(), 3f)
+        later(10)
+        assertTrue("it is not made anew", one<FloatView>(s) === b)
+        val now = middle()
+        b.send(MotionEvent.ACTION_DOWN, now.x, now.y)
+        b.send(MotionEvent.ACTION_UP, now.x, now.y)
+        assertTrue(one<CursorView>(s) != null)
+        assertEquals(View.GONE, b.visibility)
+        later(5000)
+        assertNull(one<CursorView>(s))
+        assertEquals(View.VISIBLE, b.visibility)
+        s.onUnbind(null)
+    }
+
+    @Test
+    fun theTileAndTheShortcutCallIt() {
+        assertFalse(CursorService.call())
+        Robolectric.buildActivity(CursorCallActivity::class.java).create()
+        assertEquals("off, it opens the options", CursorActivity::class.java.name, shadowOf(ctx).nextStartedActivity.component?.className)
+        val s = service().get()
+        assertTrue(CursorService.callFromTile())
+        assertEquals(listOf(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE), shadowOf(s).globalActionsPerformed)
+        assertNull(one<CursorView>(s))
+        later(400)
+        assertTrue(one<CursorView>(s) != null)
+        later(5000)
+        Robolectric.buildActivity(CursorCallActivity::class.java).create()
+        assertTrue(one<CursorView>(s) != null)
+        assertNull(shadowOf(ctx).nextStartedActivity)
+        s.onUnbind(null)
+    }
+
     // --- The rest
 
     @Test
     fun aBackupKeepsTheOptionsAndNotTheSwitch() {
-        val mine = CursorStyle(true, CursorEdge.LEFT, 40, 35, CursorSlide.SWIPE, false)
+        val mine = CursorStyle(true, CursorEdge.BOTH, 40, 35, CursorSlide.SWIPE, false, 90, 30, 140, true, 100, 200)
         CursorStyle.save(ctx, mine)
         val file = Backup.make(ctx).toJson()
         CursorStyle.save(ctx, CursorStyle())
@@ -312,6 +375,7 @@ class CursorTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h2100dp-night-420dpi")
     fun pictures() {
         fun screen(name: String, s: CursorStyle, allowed: Boolean) = captureRoboImage("build/pictures/cursor-$name.png") { AppTheme { Surface { CursorScreen(s, allowed, {}, {}, {}, {}) {} } } }
         screen("options", CursorStyle(on = true), true)
@@ -326,7 +390,9 @@ class CursorTest {
         for (i in 0..12) hand.circleMove((315 - i * 4) * dp, (480 - i * i * .6f) * dp)
         CursorView(ctx, 0xFFB4C5FF.toInt()).apply { set(hand); layout(0, 0, w, h); draw(c) }
         c.translate(w - 20 * dp, 400 * dp)
-        HandleView(ctx, CursorEdge.RIGHT, 0xFFB4C5FF.toInt()) {}.apply { layout(0, 0, (20 * dp).toInt(), (166 * dp).toInt()); draw(c) }
+        HandleView(ctx, true, 0xFFB4C5FF.toInt()) {}.apply { layout(0, 0, (20 * dp).toInt(), (166 * dp).toInt()); draw(c) }
+        c.translate(-60 * dp, 250 * dp)
+        FloatView(ctx, 0xFFB4C5FF.toInt()) {}.apply { layout(0, 0, (48 * dp).toInt(), (48 * dp).toInt()); draw(c) }
         java.io.File("build/pictures/cursor-overlay.png").apply { parentFile?.mkdirs() }.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

@@ -6,7 +6,13 @@ import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.hypot
 
-enum class CursorEdge(val label: String) { LEFT("Left"), RIGHT("Right") }
+/** Which edges have a handle. */
+enum class CursorEdge(val label: String) {
+    LEFT("Left"), RIGHT("Right"), BOTH("Both"), /** For those who call the cursor in another way. */ NONE("No handle");
+
+    val left get() = this == LEFT || this == BOTH
+    val right get() = this == RIGHT || this == BOTH
+}
 
 /** What comes of holding the circle and then sliding it. */
 enum class CursorSlide(val label: String) {
@@ -28,29 +34,48 @@ data class CursorStyle(
     val slide: CursorSlide = CursorSlide.DRAG,
     /** A quick flick on the handle goes back, as it does on the rest of the edge. */
     val flick: Boolean = true,
+    /** The handle's length and the width of the strip that feels the thumb, in dp. */
+    val tall: Int = 160,
+    val wide: Int = 20,
+    /** The width of the circle, in dp. */
+    val circle: Int = 104,
+    /** A button that floats over all apps and calls the cursor. */
+    val float: Boolean = false,
+    /** The middle of that button, in thousandths of the screen. */
+    val floatX: Int = 920,
+    val floatY: Int = 700,
 ) {
     /** For a backup, which leaves out whether it is on: that needs Android's permission on each phone. */
     fun toJson(): JSONObject = JSONObject().put("edge", edge.name).put("place", place).put("pace", pace).put("slide", slide.name).put("flick", flick)
+        .put("tall", tall).put("wide", wide).put("circle", circle).put("float", float).put("floatX", floatX).put("floatY", floatY)
 
     companion object {
-        val PLACES = 25..80
+        val PLACES = 10..90
         val PACES = 14..40
+        /** Android gives an app at most 200 dp of an edge. */
+        val TALLS = 60..200
+        val WIDES = 12..48
+        val CIRCLES = 64..168
+        private val ALL = 0..1000
 
-        private fun of(on: Boolean, edge: String?, place: Int, pace: Int, slide: String?, flick: Boolean) = CursorStyle(
+        private fun of(on: Boolean, edge: String?, place: Int, pace: Int, slide: String?, flick: Boolean, number: (String, Int) -> Int, float: Boolean) = CursorStyle(
             on, CursorEdge.entries.firstOrNull { it.name == edge } ?: CursorEdge.RIGHT, place.coerceIn(PLACES), pace.coerceIn(PACES),
             CursorSlide.entries.firstOrNull { it.name == slide } ?: CursorSlide.DRAG, flick,
+            number("tall", 160).coerceIn(TALLS), number("wide", 20).coerceIn(WIDES), number("circle", 104).coerceIn(CIRCLES),
+            float, number("floatX", 920).coerceIn(ALL), number("floatY", 700).coerceIn(ALL),
         )
 
-        fun fromJson(o: JSONObject) = of(false, o.optString("edge"), o.optInt("place", 52), o.optInt("pace", 26), o.optString("slide"), o.optBoolean("flick", true))
+        fun fromJson(o: JSONObject) = of(false, o.optString("edge"), o.optInt("place", 52), o.optInt("pace", 26), o.optString("slide"), o.optBoolean("flick", true), o::optInt, o.optBoolean("float"))
 
         fun prefs(ctx: Context): SharedPreferences = ctx.getSharedPreferences("cursor", Context.MODE_PRIVATE)
 
         fun load(ctx: Context) = prefs(ctx).let { p ->
-            of(p.getBoolean("on", false), p.getString("edge", null), p.getInt("place", 52), p.getInt("pace", 26), p.getString("slide", null), p.getBoolean("flick", true))
+            of(p.getBoolean("on", false), p.getString("edge", null), p.getInt("place", 52), p.getInt("pace", 26), p.getString("slide", null), p.getBoolean("flick", true), p::getInt, p.getBoolean("float", false))
         }
 
         fun save(ctx: Context, s: CursorStyle) = prefs(ctx).edit()
-            .putBoolean("on", s.on).putString("edge", s.edge.name).putInt("place", s.place).putInt("pace", s.pace).putString("slide", s.slide.name).putBoolean("flick", s.flick).apply()
+            .putBoolean("on", s.on).putString("edge", s.edge.name).putInt("place", s.place).putInt("pace", s.pace).putString("slide", s.slide.name).putBoolean("flick", s.flick)
+            .putInt("tall", s.tall).putInt("wide", s.wide).putInt("circle", s.circle).putBoolean("float", s.float).putInt("floatX", s.floatX).putInt("floatY", s.floatY).apply()
     }
 }
 
@@ -79,6 +104,8 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
     private var start = Spot(0f, 0f)
     private var last = start
     private var began = 0L
+    /** Whether the thumb came from the right. */
+    private var right = style.edge != CursorEdge.LEFT
     private var trail = mutableListOf<Spot>()
 
     /** Whether there is a cursor on the screen. */
@@ -101,8 +128,18 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
         wake = null
     }
 
-    fun handleDown(x: Float, y: Float, now: Long) {
+    /** Brings the cursor without a swipe, with the circle [at] a place, or where a thumb is likely to be. */
+    fun summon(now: Long, at: Spot? = null) {
         hide()
+        right = if (at != null) at.x > w / 2 else style.edge != CursorEdge.LEFT
+        last = at ?: Spot(if (right) w - 80 * dp else 80 * dp, h * .62f)
+        call()
+        wake = now + REST
+    }
+
+    fun handleDown(x: Float, y: Float, now: Long, right: Boolean = style.edge != CursorEdge.LEFT) {
+        hide()
+        this.right = right
         begin(x, y, now, Phase.HANDLE)
         wake = now + CALL
     }
@@ -192,13 +229,13 @@ class CursorHand(private val style: CursorStyle, private val w: Float, private v
         phase = p
     }
 
-    private fun inward() = if (style.edge == CursorEdge.RIGHT) start.x - last.x else last.x - start.x
+    private fun inward() = if (right) start.x - last.x else last.x - start.x
 
     private fun call() {
         shown = true
         wake = null
         circle = last
-        cursor = Spot((last.x + (if (style.edge == CursorEdge.RIGHT) -70 else 70) * dp).coerceIn(0f, w - 1), (last.y - 150 * dp).coerceIn(0f, h - 1))
+        cursor = Spot((last.x + (if (right) -70 else 70) * dp).coerceIn(0f, w - 1), (last.y - 150 * dp).coerceIn(0f, h - 1))
     }
 
     private fun steer(x: Float, y: Float) {

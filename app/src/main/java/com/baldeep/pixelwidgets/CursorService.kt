@@ -29,6 +29,7 @@ import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
@@ -44,7 +45,8 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private lateinit var windows: WindowManager
     private var style = CursorStyle()
     private var hand: CursorHand? = null
-    private var handle: HandleView? = null
+    private var handles = emptyList<HandleView>()
+    private var float: FloatView? = null
     private var pad: View? = null
     private var picture: CursorView? = null
     private var dp = 1f
@@ -52,7 +54,7 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private var busy = 0
     private var quietUntil = 0L
 
-    private val screen = object : BroadcastReceiver() {
+    private val lock = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) = match()
     }
 
@@ -60,7 +62,7 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         windows = getSystemService(WindowManager::class.java)
         live = this
         CursorStyle.prefs(this).registerOnSharedPreferenceChangeListener(this)
-        registerReceiver(screen, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }, RECEIVER_NOT_EXPORTED)
+        registerReceiver(lock, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }, RECEIVER_NOT_EXPORTED)
         match()
     }
 
@@ -68,7 +70,7 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         if (live == this) {
             live = null
             CursorStyle.prefs(this).unregisterOnSharedPreferenceChangeListener(this)
-            unregisterReceiver(screen)
+            unregisterReceiver(lock)
             clear()
         }
         return super.onUnbind(intent)
@@ -76,36 +78,88 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
-    override fun onSharedPreferenceChanged(p: SharedPreferences?, key: String?) = match()
+    override fun onSharedPreferenceChanged(p: SharedPreferences?, key: String?) { if (CursorStyle.load(this) != style) match() }
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); if (live == this) match() }
 
     /** Puts up the handle as the settings say, or takes everything down. Nothing shows on the lock screen. */
     private fun match() {
         clear()
+        val before = style
         style = CursorStyle.load(this)
         val awake = getSystemService(android.os.PowerManager::class.java).isInteractive
         if (!style.on || !awake || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
         dp = resources.displayMetrics.density
         val all = windows.maximumWindowMetrics
-        val (w, h) = if (all.bounds.isEmpty) resources.displayMetrics.let { it.widthPixels to it.heightPixels } else all.bounds.width() to all.bounds.height()
+        val (w, h) = screen()
         val bar = all.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
         hand = CursorHand(style, w.toFloat(), h.toFloat(), dp, maxOf(bar.toFloat(), 24 * dp))
-        val tall = handleHeight(h / dp) * dp
+        val tall = minOf(style.tall * dp, h * .6f)
         val y = (h * style.place / 100f - tall / 2).coerceAtMost(h - tall).coerceAtLeast(bar.toFloat())
-        val view = HandleView(this, style.edge, color(), ::onHandle)
-        windows.addView(view, params((WIDE * dp).roundToInt(), tall.roundToInt()).apply {
-            x = if (style.edge == CursorEdge.RIGHT) w - width else 0
-            this.y = y.roundToInt()
-        })
-        handle = view
+        handles = listOf(false, true).filter { if (it) style.edge.right else style.edge.left }.map { right ->
+            HandleView(this, right, color()) { onHandle(it, right) }.also {
+                windows.addView(it, params((style.wide * dp).roundToInt(), tall.roundToInt()).apply {
+                    x = if (right) w - width else 0
+                    this.y = y.roundToInt()
+                })
+            }
+        }
+        if (style.float) float = FloatView(this, color(), ::onFloat).also {
+            val size = (FLOAT * dp).roundToInt()
+            windows.addView(it, params(size, size).apply {
+                x = (w * style.floatX / 1000f - size / 2f).roundToInt().coerceIn(0, w - size)
+                this.y = (h * style.floatY / 1000f - size / 2f).roundToInt().coerceIn(0, h - size)
+            })
+        }
+        // Shows the new size while it is being chosen
+        if (before.on && before.circle != style.circle) call()
+    }
+
+    /** Brings the cursor from anything but the handle. */
+    private fun call(at: Spot? = null) {
+        val hand = hand ?: return
+        hand.summon(SystemClock.uptimeMillis(), at)
+        buzz()
+        show()
+    }
+
+    /** A tap on the floating button calls the cursor, and a slide moves the button. */
+    private fun onFloat(e: MotionEvent) {
+        val view = float ?: return
+        val p = view.layoutParams as LayoutParams
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { grip = Spot(e.rawX - p.x, e.rawY - p.y); from = Spot(e.rawX, e.rawY); moved = false }
+            MotionEvent.ACTION_MOVE -> {
+                if (!moved && hypot(e.rawX - from.x, e.rawY - from.y) < 8 * dp) return
+                moved = true
+                val (w, h) = screen()
+                p.x = (e.rawX - grip.x).roundToInt().coerceIn(0, w - p.width)
+                p.y = (e.rawY - grip.y).roundToInt().coerceIn(0, h - p.height)
+                windows.updateViewLayout(view, p)
+            }
+            MotionEvent.ACTION_UP -> {
+                val at = Spot(p.x + p.width / 2f, p.y + p.height / 2f)
+                if (!moved) return call(at)
+                val (w, h) = screen()
+                style = style.copy(floatX = (at.x * 1000 / w).roundToInt(), floatY = (at.y * 1000 / h).roundToInt())
+                CursorStyle.save(this, style)
+            }
+        }
+    }
+    private var grip = Spot(0f, 0f)
+    private var from = grip
+    private var moved = false
+
+    private fun screen(): Pair<Int, Int> = windows.maximumWindowMetrics.bounds.let { b ->
+        if (b.isEmpty) resources.displayMetrics.let { it.widthPixels to it.heightPixels } else b.width() to b.height()
     }
 
     private fun clear() {
         clock.removeCallbacksAndMessages(null)
         busy = 0
         hand = null
-        listOf(handle, pad, picture).forEach { if (it != null) windows.removeView(it) }
-        handle = null
+        (handles + listOf(float, pad, picture)).forEach { if (it != null) windows.removeView(it) }
+        handles = emptyList()
+        float = null
         pad = null
         picture = null
     }
@@ -125,11 +179,11 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     // --- The thumb
 
-    private fun onHandle(e: MotionEvent) {
+    private fun onHandle(e: MotionEvent, right: Boolean) {
         val hand = hand ?: return
         val before = hand.shown
         val deed = when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { hand.handleDown(e.rawX, e.rawY, e.eventTime); null }
+            MotionEvent.ACTION_DOWN -> { hand.handleDown(e.rawX, e.rawY, e.eventTime, right); null }
             MotionEvent.ACTION_MOVE -> { hand.handleMove(e.rawX, e.rawY, e.eventTime); null }
             MotionEvent.ACTION_UP -> hand.handleUp(e.rawX, e.rawY, e.eventTime)
             MotionEvent.ACTION_CANCEL -> { hand.hide(); null }
@@ -155,7 +209,7 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         deed?.let(::carryOut)
     }
 
-    private fun buzz() { handle?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+    private fun buzz() { (handles.firstOrNull() ?: float ?: picture)?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
     private fun plan() {
         clock.removeCallbacks(tick)
@@ -166,6 +220,8 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private fun show() {
         plan()
         val hand = hand ?: return
+        // The floating button makes way for the circle
+        float?.visibility = if (hand.shown) View.GONE else View.VISIBLE
         if (!hand.shown) {
             pad?.let(windows::removeView)
             picture?.let(windows::removeView)
@@ -173,7 +229,7 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             picture = null
             return
         }
-        val view = picture ?: CursorView(this, color()).also {
+        val view = picture ?: CursorView(this, color(), style.circle).also {
             picture = it
             windows.addView(it, params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply { flags = flags or LayoutParams.FLAG_NOT_TOUCHABLE })
         }
@@ -188,7 +244,7 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         }
     }
 
-    private fun size() = (CIRCLE * dp).roundToInt()
+    private fun size() = (style.circle * dp).roundToInt()
     private fun LayoutParams.toCircle(hand: CursorHand) {
         x = (hand.circle.x - width / 2f).roundToInt()
         y = (hand.circle.y - height / 2f).roundToInt()
@@ -231,16 +287,16 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private fun touch(path: List<Spot>, act: () -> Unit) {
         busy++
         val hand = hand ?: return
-        val under = pad != null && meets(path, hand.circle, CIRCLE * dp / 2) || handle?.let { v ->
+        val under = pad != null && meets(path, hand.circle, style.circle * dp / 2) || handles.any { v ->
             val p = v.layoutParams as LayoutParams
             path.any { it.x >= p.x && it.x <= p.x + p.width && it.y >= p.y && it.y <= p.y + p.height }
-        } == true
+        }
         if (!under) return act()
         solid(false)
         clock.postDelayed(act, 60)
     }
 
-    private fun solid(yes: Boolean) = listOf(pad, handle).forEach { v ->
+    private fun solid(yes: Boolean) = (handles + pad).forEach { v ->
         val p = v?.layoutParams as? LayoutParams ?: return@forEach
         val now = if (yes) p.flags and LayoutParams.FLAG_NOT_TOUCHABLE.inv() else p.flags or LayoutParams.FLAG_NOT_TOUCHABLE
         if (now != p.flags) { p.flags = now; windows.updateViewLayout(v, p) }
@@ -267,12 +323,8 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     companion object {
         /** In dp. */
-        const val WIDE = 20
-        const val CIRCLE = 104
+        const val FLOAT = 48
         private const val TAP = 40L
-
-        /** Android gives an app at most 200 dp of an edge. Less on a screen that lies on its side. */
-        fun handleHeight(screen: Float) = (screen * .18f).coerceIn(90f, 180f)
 
         private var live: CursorService? = null
 
@@ -281,13 +333,24 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
             .any { it.resolveInfo?.serviceInfo?.let { s -> s.packageName == ctx.packageName && s.name == CursorService::class.java.name } == true }
 
+        /** For the ways to call the cursor that come from outside. False if it is off, not allowed, or the phone is locked. */
+        fun call(): Boolean = live?.takeIf { it.hand != null }?.call() != null
+
+        /** The same from the Quick Settings, which lie over everything until they close. */
+        fun callFromTile(): Boolean {
+            val s = live?.takeIf { it.hand != null } ?: return false
+            s.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+            s.clock.postDelayed({ s.call() }, 350)
+            return true
+        }
+
         /** Gives the permission back to Android. */
         fun giveUp() { live?.disableSelf() }
     }
 }
 
 /** The bar at the edge. Android's own Back swipe leaves this strip to it. */
-class HandleView(ctx: Context, private val edge: CursorEdge, color: Int, private val onTouch: (MotionEvent) -> Unit) : View(ctx) {
+class HandleView(ctx: Context, private val right: Boolean, color: Int, private val onTouch: (MotionEvent) -> Unit) : View(ctx) {
     private val dp = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; alpha = 190 }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x59000000 }
@@ -297,9 +360,31 @@ class HandleView(ctx: Context, private val edge: CursorEdge, color: Int, private
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { systemGestureExclusionRects = listOf(Rect(0, 0, width, height)) }
 
     override fun onDraw(c: Canvas) {
-        val x = if (edge == CursorEdge.RIGHT) width - 7 * dp else 3 * dp
-        c.drawRoundRect(x - dp, 0f, x + 5 * dp, height.toFloat(), 3 * dp, 3 * dp, rim)
-        c.drawRoundRect(x, dp, x + 4 * dp, height - dp, 2 * dp, 2 * dp, fill)
+        // The bar is slim, but grows a little with the strip around it
+        val thick = width / 5f
+        val x = if (right) width - thick - 3 * dp else 3 * dp
+        c.drawRoundRect(x - dp, 0f, x + thick + dp, height.toFloat(), thick, thick, rim)
+        c.drawRoundRect(x, dp, x + thick, height - dp, thick / 2, thick / 2, fill)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean { onTouch(e); return true }
+}
+
+/** The button that floats over all apps. */
+class FloatView(ctx: Context, color: Int, private val onTouch: (MotionEvent) -> Unit) : View(ctx) {
+    private val dp = resources.displayMetrics.density
+    private val back = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xB0111318.toInt() }
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; alpha = 190; style = Paint.Style.STROKE; strokeWidth = 2 * dp }
+    private val front = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    private val arrow = CursorView.arrow(.62f * dp)
+
+    init { contentDescription = "Show the one-handed cursor" }
+
+    override fun onDraw(c: Canvas) {
+        c.drawCircle(width / 2f, height / 2f, width / 2f - dp, back)
+        c.drawCircle(width / 2f, height / 2f, width / 2f - 2 * dp, rim)
+        c.translate(width / 2f - 7 * dp, height / 2f - 8 * dp)
+        c.drawPath(arrow, front)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean { onTouch(e); return true }
@@ -311,7 +396,7 @@ class PadView(ctx: Context, private val onTouch: (MotionEvent) -> Unit) : View(c
 }
 
 /** The cursor, the circle, and the way that a drag will take. */
-class CursorView(ctx: Context, private val color: Int) : View(ctx) {
+class CursorView(ctx: Context, private val color: Int, private val wide: Int = CursorStyle().circle) : View(ctx) {
     private val dp = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
     private val arrow = arrow(dp)
@@ -337,7 +422,7 @@ class CursorView(ctx: Context, private val color: Int) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
-        val r = (CursorService.CIRCLE / 2 - 2) * dp
+        val r = (wide / 2f - 2) * dp
         val tint = if (held) WARM else color
         paint.style = Paint.Style.FILL
         paint.color = tint and 0xFFFFFF or 0x55000000
