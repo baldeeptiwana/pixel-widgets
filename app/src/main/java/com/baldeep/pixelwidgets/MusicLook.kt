@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -37,7 +38,7 @@ enum class MusicLayout(val label: String, val size: Pair<Float, Float>, val cell
     CARD("Card", 374f to 186f, "4 by 2"),
     LOOSE("Loose pieces", 374f to 186f, "4 by 2"),
     BLOCK("Filled block", 374f to 84f, "4 by 1"),
-    BUTTONS("Buttons in a row", 374f to 84f, "4 by 1"),
+    BUTTONS("Just the buttons", 374f to 84f, "4 by 1"),
 }
 
 /** The shape of a cover or a button. */
@@ -67,7 +68,8 @@ enum class Form(val label: String) {
     }
 
     companion object {
-        val covers = listOf(CIRCLE, SQUARE, CLOVER, FLOWER, LEAF)
+        /** [NONE]: no cover at all. */
+        val covers = listOf(CIRCLE, SQUARE, CLOVER, FLOWER, LEAF, NONE)
     }
 }
 
@@ -86,16 +88,46 @@ val musicPresets: List<Preset> = listOf(
     Preset("Card") { it.copy(musicLayout = MusicLayout.CARD, coverShape = Form.CIRCLE, playShape = Form.SQUARE, buttonShape = Form.PILL, songProgress = true, songText = true, cardOpacity = 100) },
     Preset("Loose pieces") { it.copy(musicLayout = MusicLayout.LOOSE, coverShape = Form.CIRCLE, playShape = Form.SQUARE, buttonShape = Form.PILL, songProgress = false, songText = true) },
     Preset("Filled block") { it.copy(musicLayout = MusicLayout.BLOCK, coverShape = Form.SQUARE, playShape = Form.SQUARE, buttonShape = Form.NONE, songProgress = true, songText = true, cardOpacity = 100) },
-    Preset("Buttons only") { it.copy(musicLayout = MusicLayout.BUTTONS, coverShape = Form.CIRCLE, playShape = Form.PILL, buttonShape = Form.PILL, songProgress = false) },
+    Preset("Buttons only") { it.copy(musicLayout = MusicLayout.BUTTONS, coverShape = Form.NONE, playShape = Form.PILL, buttonShape = Form.PILL, songProgress = false) },
 )
 
 val Style.showsText get() = songText && musicLayout !in listOf(MusicLayout.CORNERS, MusicLayout.BELOW, MusicLayout.BUTTONS)
+
+/** Arrangements that are nothing without a cover, and the shape that suits each. */
+private val needCover = mapOf(MusicLayout.CORNERS to Form.CIRCLE, MusicLayout.OVER to Form.SQUARE, MusicLayout.BELOW to Form.CLOVER)
+
+/** With another arrangement. The buttons alone start without a cover, and what needs a cover gets one. */
+fun Style.arranged(l: MusicLayout) = when {
+    l == musicLayout -> this
+    l == MusicLayout.BUTTONS -> copy(musicLayout = l, coverShape = Form.NONE)
+    coverShape == Form.NONE -> copy(musicLayout = l, coverShape = needCover[l] ?: Form.NONE)
+    else -> copy(musicLayout = l)
+}
+
+fun Style.covered(f: Form) = if (f == Form.NONE && musicLayout in needCover) copy(musicLayout = MusicLayout.BUTTONS, coverShape = f) else copy(coverShape = f)
+
+/** Whether there is a place to show how far the song is: without a cover, there is no ring. */
+val Style.canShowProgress get() = coverShape != Form.NONE || musicLayout == MusicLayout.CARD || musicLayout == MusicLayout.BLOCK
+
+/** Colors to take as they are. The first is the play button's, by which it goes. */
+enum class MusicReady(val label: String, val main: Int, val other: Int, val card: Int) {
+    RED("Red", 0xFFEF5350.toInt(), 0xFF4A1618.toInt(), 0xFF2A0D0E.toInt()),
+    ORANGE("Orange", 0xFFFF9F40.toInt(), 0xFF4B2A0C.toInt(), 0xFF2A1806.toInt()),
+    GREEN("Green", 0xFF5CCB8F.toInt(), 0xFF123C2A.toInt(), 0xFF0A231A.toInt()),
+    BLUE("Blue", 0xFF6AA8FF.toInt(), 0xFF14315C.toInt(), 0xFF0B1C36.toInt()),
+    PURPLE("Purple", 0xFFB39DFF.toInt(), 0xFF33235F.toInt(), 0xFF1D1438.toInt()),
+    PINK("Pink", 0xFFF584BC.toInt(), 0xFF501F3B.toInt(), 0xFF2D1121.toInt()),
+    WHITE("White", 0xFFF7F7F7.toInt(), 0xFF2B2B2B.toInt(), 0xFF161616.toInt());
+
+    fun on(s: Style) = s.copy(musicColors = MusicColors.CUSTOM, musicMain = main, musicOther = other, musicCard = card)
+}
 
 enum class Way { NONE, RING, LINE, FILL }
 
 /** Where everything goes in a widget of one size, in dp. */
 class MusicPlan(
-    val cover: RectF, val buttons: Map<Act, RectF>, val text: RectF? = null, val way: Way = Way.NONE,
+    /** Null for a widget without one. */
+    val cover: RectF?, val buttons: Map<Act, RectF>, val text: RectF? = null, val way: Way = Way.NONE,
     /** Where the ring, line or fill is drawn. */
     val moving: RectF? = null, val card: RectF? = null, val block: RectF? = null, val pill: RectF? = null,
     /** The words and buttons lie on the cover, which is darkened for them. */
@@ -138,7 +170,9 @@ class MusicPlan(
             fun ringed(cover: RectF, buttons: Map<Act, RectF>, text: RectF? = null, pill: RectF? = null) =
                 MusicPlan(cover, buttons, text, way, cover.grown(RING).takeIf { s.songProgress }, pill = pill)
 
+            val bare = s.coverShape == Form.NONE
             if (w < 116 && h < 116) {
+                if (bare) return MusicPlan(null, row(box(0f, 0f, w, h), listOf(Act.PLAY)))
                 val side = min(w, h)
                 val b = max(side * 0.44f, min(side, 34f))
                 val (x, y) = (w - side) / 2 to (h - side) / 2
@@ -153,7 +187,8 @@ class MusicPlan(
                 MusicLayout.CARD, MusicLayout.BLOCK -> MusicLayout.BLOCK
                 MusicLayout.OVER -> MusicLayout.OVER
                 else -> MusicLayout.BUTTONS
-            } else if (!wide && layout in listOf(MusicLayout.LOOSE, MusicLayout.BUTTONS)) layout = MusicLayout.BELOW
+            } else if (!wide && layout == MusicLayout.BUTTONS) layout = MusicLayout.BELOW
+            if (bare && layout in needCover) layout = MusicLayout.BUTTONS
 
             when (layout) {
                 MusicLayout.CORNERS -> {
@@ -213,18 +248,45 @@ class MusicPlan(
                     if (s.thumbsDown) b[Act.DOWN] = box(max(0f, cover.left - d * 0.38f), top, d, d)
                     return ringed(cover, b)
                 }
-                MusicLayout.LOOSE -> {
-                    val side = min(h - 4, w * 0.48f)
+                MusicLayout.LOOSE -> if (!wide) {
+                    // One under the other: the cover, the words over its lower edge, the buttons
+                    val high = min(h * 0.32f, 84f)
+                    val words = if (s.songText) min(h * 0.27f, 64f) else 0f
+                    val lap = if (bare) 0f else words * 0.4f
+                    val side = if (bare) 0f else min(w * 0.9f, h - high - words + lap - 6)
+                    val top = max(0f, (h - side - words + lap - high - 6) / 2)
+                    val pill = if (s.songText) box(0f, top + side - lap, w, words) else null
+                    val from = top + side + words - lap + 6
+                    val b = row(box(0f, from, w, high), acts(s, (w / 36).toInt()), gap = 5f)
+                    val text = pill?.let { RectF(it.left + it.height() * 0.4f, it.top + 4, it.right - it.height() * 0.4f, it.bottom - 4) }
+                    val cover = box((w - side) / 2, top, side, side).grown(-ring)
+                    return if (bare) MusicPlan(null, b, text, pill = pill) else ringed(cover, b, text, pill)
+                } else {
+                    val side = if (bare) 0f else min(h - 4, w * 0.48f)
                     val cover = box(0f, (h - side) / 2, side, side).grown(-ring)
                     val from = side - side * 0.13f
-                    val pill = if (s.songText) box(from - 6, h * 0.09f, w - from + 6, min(h * 0.35f, 84f)) else null
+                    val behind = if (bare) 0f else 6f
+                    val pill = if (s.songText) box(from - behind, h * 0.09f, w - from + behind, min(h * 0.35f, 84f)) else null
                     val high = min(h * 0.42f, 96f)
                     val top = if (pill == null) (h - high) / 2 else pill.bottom + (h * 0.96f - pill.bottom - high) / 2 + 3
                     val b = row(box(from, top, w - from, high), acts(s, ((w - from) / 36).toInt()))
-                    return ringed(cover, b, pill?.let { RectF(it.left + it.height() * 0.38f + 4, it.top + 5, it.right - it.height() * 0.32f, it.bottom - 5) }, pill)
+                    val text = pill?.let { RectF(it.left + it.height() * 0.38f + 4, it.top + 5, it.right - it.height() * 0.32f, it.bottom - 5) }
+                    return if (bare) MusicPlan(null, b, text, pill = pill) else ringed(cover, b, text, pill)
                 }
                 MusicLayout.BUTTONS -> {
                     val column = h >= w * 1.35f
+                    if (bare) {
+                        val thumbs = listOfNotNull(Act.DOWN.takeIf { s.thumbsDown }, Act.UP.takeIf { s.thumbsUp })
+                        if (column && tall || wide || thumbs.isEmpty()) {
+                            val most = ((if (column && tall) h else w) / 40).toInt().coerceAtLeast(1)
+                            return MusicPlan(null, row(box(0f, 0f, w, h), acts(s, most), column && tall))
+                        }
+                        // Nearly square: the thumbs under the rest
+                        val high = min(h * 0.56f, w * 0.44f)
+                        val low = min(h * 0.38f, w * 0.32f)
+                        val top = (h - high - low - 6) / 2
+                        return MusicPlan(null, row(box(0f, top, w, high), listOf(Act.PREVIOUS, Act.PLAY, Act.NEXT)) + row(box(0f, top + high + 6, w, low), thumbs))
+                    }
                     val across = min(w, h)
                     val side = if (column) across - 2 else min(across - 2, w * 0.42f)
                     val cover = box(if (column) (w - side) / 2 else 0f, if (column) 0f else (h - side) / 2, side, side).grown(-1 - ring)
@@ -238,24 +300,24 @@ class MusicPlan(
                     val fillWay = if (!s.songProgress) Way.NONE else if (fill) Way.FILL else Way.LINE
                     if (slim) {
                         val side = h - 28
-                        val from = 14 + side + 10
+                        val from = if (bare) 20f else 14 + side + 10
                         val acts = acts(s, ((w - from - 12) / 38 * if (s.songText && w > 280) 0.7f else 1f).toInt().coerceAtLeast(1))
                         val room = min(w - from - 12, acts.size * (if (acts.size > 4) 37f else 42f) + 10)
                         val b = row(box(w - 14 - room, 17f, room, h - 34), acts, end = true, gap = 3f)
                         val text = box(from, 12f, b.values.minOf { it.left } - from - 6, h - 24).takeIf { s.songText && it.width() > 50 }
-                        return MusicPlan(box(14f, 14f, side, side), b, text, fillWay, block.takeIf { s.songProgress }, card, block)
+                        return MusicPlan(box(14f, 14f, side, side).takeIf { !bare }, b, text, fillWay, block.takeIf { s.songProgress }, card, block)
                     }
                     val pad = 14f
                     val line = if (fillWay == Way.LINE) 32f else 0f
                     if (wide) {
                         val side = min(h - 2 * pad, w * 0.44f)
-                        val from = pad + side + 14
+                        val from = if (bare) pad + 4 else pad + side + 14
                         val room = w - from - pad
                         val high = min(56f, h * 0.32f)
                         val b = row(box(from, h - pad - high, room, high), acts(s, (room / 34).toInt()), gap = 5f)
                         val top = h - pad - high - line - if (line > 0) 6 else 8
                         return MusicPlan(
-                            box(pad, (h - side) / 2, side, side), b, box(from, pad + 2, room, min(52f, top - pad - 2)).takeIf { s.songText }, fillWay,
+                            box(pad, (h - side) / 2, side, side).takeIf { !bare }, b, box(from, pad + 2, room, min(52f, top - pad - 2)).takeIf { s.songText }, fillWay,
                             if (fill) block else box(from, top, room, line).takeIf { s.songProgress }, card, block, times = true,
                         )
                     }
@@ -265,6 +327,7 @@ class MusicPlan(
                     val lineBox = if (fill) block else box(pad + 2, lineTop, w - 2 * pad - 4, line)
                     val above = lineTop - pad - 4
                     // Under the cover there is room for the words only when the widget is high
+                    if (bare) return MusicPlan(null, b, box(pad + 2, pad + (above - min(above, 60f)) / 2, w - 2 * pad - 4, min(above, 60f)).takeIf { s.songText }, fillWay, lineBox.takeIf { s.songProgress }, card, block, times = true)
                     if (above < 118) {
                         val side = min(above, 84f)
                         return MusicPlan(box(pad, pad, side, side), b, box(pad + side + 10, pad, w - 2 * pad - side - 10, side).takeIf { s.songText }, fillWay, lineBox.takeIf { s.songProgress }, card, block, times = true)
@@ -379,18 +442,18 @@ object MusicArt {
 }
 
 /** Draws the widget, in dp: what stays under the ring or line, the ring or line itself, and what lies above. */
-class MusicRenderer(private val ctx: Context, private val s: Style, private val song: Song?, cover: Bitmap?, private val note: Pair<String, String>?, private val w: Float, private val h: Float) {
+class MusicRenderer(private val ctx: Context, private val s: Style, private val song: Song?, cover: Bitmap?, private val note: Pair<String, String>?, private val w: Float, private val h: Float, soft: Float = 1f) {
     private val art = cover ?: MusicArt.blank
-    private val pal = MusicPalette.of(ctx, s, art)
+    val pal = MusicPalette.of(ctx, s, art)
     private val pen = Pen(ctx, s)
     val plan = MusicPlan.of(s, w, h)
 
     private val density = ctx.resources.displayMetrics.density
     /** A very large widget is drawn a little softer, as Android drops one whose pictures take too much. */
-    private val sharp = min(1f, sqrt(Ticker.room(ctx) * 0.3f / (w * h * density * density * 4)))
+    private val sharp = min(1f, sqrt(Ticker.room(ctx) * 0.3f / (w * h * density * density * 4))) * soft
     private fun paint(c: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c }
 
-    private fun coverPath(r: RectF = plan.cover, grow: Float = 0f): Path {
+    private fun coverPath(r: RectF, grow: Float = 0f): Path {
         val g = RectF(r.left - grow, r.top - grow, r.right + grow, r.bottom + grow)
         val full = plan.over && r.width() >= w - 1
         return if (full) Form.SQUARE.path(g, s.corner.toFloat()) else s.coverShape.path(g, r.width() * 0.26f + grow)
@@ -410,18 +473,42 @@ class MusicRenderer(private val ctx: Context, private val s: Style, private val 
     }
 
     private fun drawCover(c: Canvas) {
-        val r = plan.cover
+        val r = plan.cover ?: return
+        c.drawPath(coverPath(r), artIn(r))
+        if (!plan.over) return
+        val dark = mix(pal.card, Color.BLACK, 0.35f)
+        val shade = if (h < 116) LinearGradient(0f, 0f, 0f, h, alpha(dark, 0.72f), alpha(dark, 0.78f), Shader.TileMode.CLAMP)
+        else LinearGradient(0f, r.top + r.height() * 0.3f, 0f, r.bottom, intArrayOf(alpha(dark, 0f), alpha(dark, 0.78f), alpha(dark, 0.96f)), floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP)
+        c.drawPath(coverPath(r), Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = shade })
+    }
+
+    /** The cover, filling [r]. */
+    private fun artIn(r: RectF): Paint {
         val k = max(r.width() / art.width, r.height() / art.height)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         p.shader = BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
             setLocalMatrix(Matrix().apply { setScale(k, k); postTranslate(r.centerX() - art.width * k / 2, r.centerY() - art.height * k / 2) })
         }
-        c.drawPath(coverPath(), p)
-        if (!plan.over) return
-        val dark = mix(pal.card, Color.BLACK, 0.35f)
-        val shade = if (h < 116) LinearGradient(0f, 0f, 0f, h, alpha(dark, 0.72f), alpha(dark, 0.78f), Shader.TileMode.CLAMP)
-        else LinearGradient(0f, r.top + r.height() * 0.3f, 0f, r.bottom, intArrayOf(alpha(dark, 0f), alpha(dark, 0.78f), alpha(dark, 0.96f)), floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP)
-        c.drawPath(coverPath(), Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = shade })
+        return p
+    }
+
+    /** All of it as one picture, for the settings. */
+    fun whole(): Bitmap = base().also { out ->
+        val c = Canvas(out)
+        plan.moving?.let { r -> progress()?.let { c.drawBitmap(it, r.left * density * sharp, r.top * density * sharp, null) } }
+        c.drawBitmap(top(), 0f, 0f, null)
+    }
+
+    /** The cover alone, in one shape. */
+    fun coverAlone(f: Form, side: Float): Bitmap = pen.bitmap(side, side).also { out ->
+        val r = RectF(2f, 2f, side - 2, side - 2)
+        pen.canvas(out).drawPath(f.path(r), if (f != Form.NONE) artIn(r) else stroke(0x99FFFFFF.toInt()).apply { strokeWidth = 2f; pathEffect = DashPathEffect(floatArrayOf(7f, 7f), 0f) })
+    }
+
+    /** One button alone. A pill is told from a circle by its width. */
+    fun buttonAlone(act: Act, side: Float): Bitmap = pen.bitmap(side * 1.4f, side).also { out ->
+        val pill = (if (act == Act.PLAY) s.playShape else s.buttonShape) == Form.PILL
+        button(pen.canvas(out), act, if (pill) RectF(1f, side * 0.08f, side * 1.4f - 1, side * 0.92f) else RectF(side * 0.2f, 0f, side * 1.2f, side))
     }
 
     /** The picture for [MusicPlan.moving], or null if there is nothing to show there. */
@@ -448,11 +535,12 @@ class MusicRenderer(private val ctx: Context, private val s: Style, private val 
 
     /** Around the cover's own shape, from the top, clockwise. */
     private fun ring(c: Canvas, share: Float) {
-        val path = coverPath(grow = 4.5f)
+        val cover = plan.cover ?: return
+        val path = coverPath(cover, 4.5f)
         c.drawPath(path, stroke(0x59000000))
         val m = PathMeasure(path, true)
         val at = FloatArray(2)
-        val top = (0 until 240).minBy { i -> m.getPosTan(m.length * i / 240, at, null); at[1] + abs(at[0] - plan.cover.centerX()) * 0.5f } * m.length / 240
+        val top = (0 until 240).minBy { i -> m.getPosTan(m.length * i / 240, at, null); at[1] + abs(at[0] - cover.centerX()) * 0.5f } * m.length / 240
         val part = Path()
         val end = top + max(0.5f, m.length * share)
         m.getSegment(top, min(end, m.length), part, true)
@@ -482,15 +570,20 @@ class MusicRenderer(private val ctx: Context, private val s: Style, private val 
 
     fun top(): Bitmap = pen.bitmap(w, h, sharp).also { out ->
         val c = pen.canvas(out, sharp)
-        plan.pill?.let { r -> c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint(pal.other)) }
+        fun pill() = plan.pill?.let { r -> c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint(pal.other)) }
+        // Beside the cover it comes out from under it. Below, its words would lie on the cover
+        val above = (plan.pill?.left ?: 0f) < (plan.cover?.left ?: 0f)
+        if (!above) pill()
         drawCover(c)
+        if (above) pill()
         plan.text?.let { words(c, it) }
         plan.buttons.forEach { (act, r) -> button(c, act, r) }
         if (plan.text == null && note != null) {
             // With no room for words, what is wrong stands on the cover
-            val size = pen.fit(note.first, 1, 13f, plan.cover.width() * 0.8f)
+            val on = plan.cover ?: RectF(0f, 0f, w, h)
+            val size = pen.fit(note.first, 1, 13f, on.width() * 0.8f)
             val wide = pen.width(note.first, 1, size) + 18
-            val r = RectF(plan.cover.centerX() - wide / 2, plan.cover.centerY() - 13, plan.cover.centerX() + wide / 2, plan.cover.centerY() + 13)
+            val r = RectF(on.centerX() - wide / 2, on.centerY() - 13, on.centerX() + wide / 2, on.centerY() + 13)
             c.drawRoundRect(r, 13f, 13f, paint(0xE6101010.toInt()))
             pen.text(c, note.first, r.left + 9, r.centerY() + size * 0.36f, size, Color.WHITE, 1)
         }
@@ -525,7 +618,7 @@ class MusicRenderer(private val ctx: Context, private val s: Style, private val 
         val on = act == Act.UP && song?.thumb == Thumb.UP || act == Act.DOWN && song?.thumb == Thumb.DOWN
         val strong = act == Act.PLAY || on
         // Around the cover, next is as strong as play, as it is the one used most
-        val main = strong || act == Act.NEXT && s.musicLayout == MusicLayout.CORNERS && plan.buttons[Act.PLAY]!!.centerX() < w / 2 && h >= 116 && w >= 116
+        val main = strong || act == Act.NEXT && plan.cover != null && s.musicLayout == MusicLayout.CORNERS && plan.buttons[Act.PLAY]!!.centerX() < w / 2 && h >= 116 && w >= 116
         val back = if (main) pal.main else if (plan.over) alpha(mix(pal.other, Color.WHITE, 0.12f), 0.86f) else pal.other
         val can = song == null || !song.live || when (act) { Act.UP -> song.canUp; Act.DOWN -> song.canDown; else -> true }
         val bare = form == Form.NONE
@@ -592,7 +685,7 @@ object MusicViews {
         putProgress(root, draw)
         val open = if (allowed) Music.open(ctx, s.musicApp) else Tap.intent(ctx, Tap.SETTINGS)
         root.setOnClickPendingIntent(android.R.id.background, open)
-        root.place(R.id.tap_cover, draw.plan.text?.let { RectF(draw.plan.cover).apply { union(it) } } ?: draw.plan.cover)
+        root.place(R.id.tap_cover, listOfNotNull(draw.plan.cover, draw.plan.text).reduceOrNull { a, b -> RectF(a).apply { union(b) } } ?: RectF(0f, 0f, w, h))
         root.setOnClickPendingIntent(R.id.tap_cover, open)
         root.setContentDescription(R.id.tap_cover, note?.first ?: song?.let { it.title + if (it.artist.isEmpty()) "" else ", " + it.artist })
         zones.forEach { (act, id) ->

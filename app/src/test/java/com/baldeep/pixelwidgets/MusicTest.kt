@@ -82,6 +82,30 @@ class MusicTest {
         }
     }
 
+    /** Baldeep's: in a square widget, the buttons alone still had a round cover behind them. */
+    @Test
+    fun noCoverMeansNoCover() {
+        val sizes = listOf(80f to 80f, 84f to 260f, 186f to 84f, 186f to 186f, 180f to 202f, 374f to 84f, 374f to 186f, 374f to 414f)
+        for ((w, h) in sizes) {
+            assertNull("$w x $h", MusicPlan.of(preset(6), w, h).cover)
+            for (l in MusicLayout.entries) assertNull("$l $w x $h", MusicPlan.of(music.copy(musicLayout = l, coverShape = Form.NONE), w, h).cover)
+        }
+        // Those saved with a cover before lose it, and a cover chosen since stays
+        val old = org.json.JSONObject(preset(6).copy(coverShape = Form.CIRCLE).toJson()).apply { remove("musicForm") }.toString()
+        assertEquals(Form.NONE, Style.fromJson(old, music).coverShape)
+        val small = preset(6).copy(coverShape = Form.CIRCLE)
+        assertEquals(small, Style.fromJson(small.toJson(), music))
+    }
+
+    /** In a square widget too, each look is one of its own. */
+    @Test
+    fun looksDifferInASquare() {
+        val plans = musicPresets.indices.map { n -> MusicPlan.of(preset(n), 186f, 186f).let { p -> listOf(p.cover, p.buttons, p.text, p.card, p.block, p.pill) } }
+        assertEquals(plans.size, plans.distinct().size)
+        MusicLayout.entries.forEach { l -> music.arranged(MusicLayout.BUTTONS).arranged(l).let { assertEquals(l, it.musicLayout); assertEquals(l == MusicLayout.BUTTONS || l in listOf(MusicLayout.CARD, MusicLayout.LOOSE, MusicLayout.BLOCK), it.coverShape == Form.NONE) } }
+        assertEquals(MusicLayout.BUTTONS, music.covered(Form.NONE).musicLayout)
+    }
+
     @Test
     fun thumbsAreToldApart() {
         listOf("thumbs_up_action", "com.google.THUMBS_UP", "like", "ACTION_FAVORITE").forEach { assertTrue(it, Music.isThumb(it, true)); assertFalse(it, Music.isThumb(it, false)) }
@@ -222,15 +246,19 @@ class MusicTest {
 
     @Test
     fun editor() {
-        listOf(preset(0) to 0, preset(0).copy(musicColors = MusicColors.CUSTOM) to 1, preset(3) to 2).forEach { (s, tab) ->
+        listOf(preset(0) to 0, preset(3) to 1).forEach { (s, tab) ->
             captureRoboImage("build/pictures/editor-music-$tab.png") { AppTheme { Surface { Editor(Kind.MUSIC, s, null, 186f, 186f, true, tab, {}, {}) } } }
         }
-        captureRoboImage("build/pictures/editor-music-look.png") { AppTheme { Surface { Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) { MusicLookSectionsOpen(preset(3).copy(musicColors = MusicColors.CUSTOM)) } } } }
+        captureRoboImage("build/pictures/editor-music-look.png") {
+            AppTheme { Surface { Column(Modifier.requiredSize(411.dp, 1100.dp).padding(16.dp), Arrangement.spacedBy(12.dp)) { MusicLookSections(MusicReady.PURPLE.on(preset(3)), null) {} } } }
+        }
     }
 
-    @Composable
-    private fun MusicLookSectionsOpen(s: Style) {
-        Forms("Cover shape", Form.covers, s.coverShape) {}
-        Forms("Play button", Form.entries, s.playShape) {}
+    @Test
+    fun square() = shoot("square") {
+        musicPresets.indices.forEach { One(preset(it), 186f, 186f) }
+        One(preset(6).copy(thumbsDown = true), 186f, 186f); One(preset(6).copy(thumbsUp = false), 186f, 186f)
+        One(preset(4).copy(coverShape = Form.NONE), 186f, 186f); One(preset(3).copy(coverShape = Form.NONE), 186f, 186f)
+        One(preset(3).copy(coverShape = Form.NONE), 374f, 186f); One(preset(5).copy(coverShape = Form.NONE), 374f, 84f)
     }
 }
