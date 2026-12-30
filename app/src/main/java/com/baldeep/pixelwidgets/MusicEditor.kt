@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,12 +72,42 @@ private fun rememberDrawer(app: String): (Style, Float, Float) -> MusicRenderer 
     }
 }
 
-/** The ready-made looks, each as it would be. [at]: the size of the widget on the Home screen, null before it is there. */
+/** The size comes first, as the looks depend on it. [now]: null for the size that a placed widget has. */
 @Composable
-fun MusicTiles(s: Style, at: Pair<Float, Float>?, set: (Style) -> Unit) {
+fun MusicSizes(now: MusicSize?, placed: Boolean, pick: (MusicSize?) -> Unit) = Section("Size", now?.label ?: "As on your Home screen", first = true) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        (if (placed) listOf(null) + MusicSize.entries else MusicSize.entries).forEach { size ->
+            val on = size == now
+            val ink = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest)
+                    .clickable { pick(size) }.semantics { selected = on }.padding(vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) {
+                    if (size == null) Icon(painterResource(R.drawable.ic_music), null, Modifier.size(22.dp), tint = ink)
+                    else Box(Modifier.size((size.w / 8.5f).dp, (size.h / 8.5f).dp).background(ink, RoundedCornerShape(5.dp)))
+                }
+                Text(size?.label ?: "Now", style = MaterialTheme.typography.labelLarge, color = ink)
+            }
+        }
+    }
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    if (!placed) Text("Columns by rows. The looks below are shown in this size, and the widget is added in it.", style = MaterialTheme.typography.bodyMedium, color = quiet)
+    else if (now != null) Text("Android lets only you resize a widget. To make yours ${now.label}, touch and hold it on the Home screen and drag its edges.", style = MaterialTheme.typography.bodyMedium, color = quiet)
+}
+
+/** The ready-made looks, each as it would be in a widget of the size [at]. */
+@Composable
+fun MusicTiles(s: Style, at: Pair<Float, Float>, set: (Style) -> Unit) {
     val draw = rememberDrawer(s.musicApp)
+    val (w, h) = at
+    // A strip needs the whole width to be seen
+    val columns = if (w > h * 3) 1 else 2
+    val high = ((if (columns == 1) 330f else 140f) * h / w).coerceIn(50f, 100f) + 16
+    val looks = remember(s, at) { looksAt(s, w, h) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        musicPresets.chunked(2).forEach { row ->
+        looks.chunked(columns).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { one ->
                     val look = one.apply(s)
@@ -86,14 +117,13 @@ fun MusicTiles(s: Style, at: Pair<Float, Float>?, set: (Style) -> Unit) {
                             .clickable { set(look) }.semantics { selected = on }.padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        val (w, h) = at ?: look.musicLayout.size
                         val picture = remember(look, w, h, draw) { draw(look, w, h).whole().asImageBitmap() }
-                        Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(14.dp)).background(ground).padding(8.dp), contentAlignment = Alignment.Center) { Image(picture, null) }
+                        Box(Modifier.fillMaxWidth().height(high.dp).clip(RoundedCornerShape(14.dp)).background(ground).padding(8.dp), contentAlignment = Alignment.Center) { Image(picture, null) }
                         val ink = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                         Text(one.label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge, color = ink)
                     }
                 }
-                if (row.size == 1) Box(Modifier.weight(1f))
+                if (row.size < columns) Box(Modifier.weight(1f))
             }
         }
     }
@@ -133,7 +163,7 @@ fun <T> Slides(title: String, all: List<T>, now: T, label: (T) -> String, modifi
 /** What only the music widget has on the Look tab, under the ready-made looks. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MusicLookSections(s: Style, at: Pair<Float, Float>?, set: (Style) -> Unit) {
+fun MusicLookSections(s: Style, at: Pair<Float, Float>, set: (Style) -> Unit) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val draw = rememberDrawer(s.musicApp)
     val coverName = { f: Form -> if (f == Form.NONE) "No cover" else f.label }
@@ -142,11 +172,13 @@ fun MusicLookSections(s: Style, at: Pair<Float, Float>?, set: (Style) -> Unit) {
             Slides("Cover design", Form.covers, s.coverShape, coverName, Modifier.weight(1f), { set(s.copy(coverShape = it)) }) { f ->
                 Image(remember(f, draw) { draw(s, 186f, 186f).coverAlone(f, 108f).asImageBitmap() }, null)
             }
-            Slides("Button placement", MusicLayout.entries, s.musicLayout, { it.label }, Modifier.weight(1f), { set(s.copy(musicLayout = it)) }) { l ->
+            val (w, h) = at
+            val places = remember(s, at) { placementsAt(s, w, h) }
+            // Which there are changes with the size and the cover, and a slider keeps to its own
+            key(places) { Slides("Button placement", places, s.musicLayout, { it.label }, Modifier.weight(1f), { set(s.copy(musicLayout = it)) }) { l ->
                 val look = s.copy(musicLayout = l)
-                val (w, h) = at ?: l.size
                 Image(remember(look, w, h, draw) { draw(look, w, h).whole().asImageBitmap() }, null)
-            }
+            } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Slides("Play button", Form.entries, s.playShape, { it.label }, Modifier.weight(1f), { set(s.copy(playShape = it)) }) { f ->
@@ -158,7 +190,6 @@ fun MusicLookSections(s: Style, at: Pair<Float, Float>?, set: (Style) -> Unit) {
                 Image(remember(look, draw) { draw(look, 186f, 186f).buttonAlone(Act.PREVIOUS, 76f).asImageBitmap() }, null)
             }
         }
-        Text("This placement looks best at ${s.musicLayout.cells} on the Home screen, and fits itself to other sizes.", style = MaterialTheme.typography.bodyMedium, color = quiet)
     }
     val card = s.musicLayout == MusicLayout.CARD || s.musicLayout == MusicLayout.BLOCK || s.musicLayout == MusicLayout.OVER && s.coverShape == Form.NONE
     val ready = MusicReady.entries.firstOrNull { it.on(s) == s }

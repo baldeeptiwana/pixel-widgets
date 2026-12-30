@@ -168,7 +168,7 @@ object Waiting {
             // Mutable, because Android adds the widget's number to it
             ctx, 0, Intent(ctx, PinnedReceiver::class.java).setData(Uri.fromParts("waiting", key, null)), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return m.requestPinAppWidget(ComponentName(ctx, Widgets.provider(kind)), null, done)
+        return m.requestPinAppWidget(ComponentName(ctx, all(ctx).firstOrNull { it.first == key }?.let { Widgets.provider(kind, it.second.style) } ?: Widgets.provider(kind)), null, done)
     }
 }
 

@@ -31,14 +31,22 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Where the cover, the words and the buttons go. [size]: the size, in dp, that suits it best. */
-enum class MusicLayout(val label: String, val size: Pair<Float, Float>, val cells: String) {
-    CORNERS("Around the cover", 186f to 186f, "2 by 2"),
-    OVER("On the cover", 186f to 186f, "2 by 2"),
-    BELOW("Row below", 186f to 186f, "2 by 2"),
-    CARD("Card", 374f to 186f, "4 by 2"),
-    LOOSE("Loose pieces", 374f to 186f, "4 by 2"),
-    BLOCK("Filled block", 374f to 84f, "4 by 1"),
-    BUTTONS("In a row", 374f to 84f, "4 by 1"),
+enum class MusicLayout(val label: String, val size: Pair<Float, Float>) {
+    CORNERS("Around the cover", 186f to 186f),
+    OVER("On the cover", 186f to 186f),
+    BELOW("Row below", 186f to 186f),
+    CARD("Card", 374f to 186f),
+    LOOSE("Loose pieces", 374f to 186f),
+    BLOCK("Filled block", 374f to 84f),
+    BUTTONS("In a row", 374f to 84f),
+}
+
+/** Sizes to add the widget in. An app can't resize one that is on the Home screen, so each size is a widget of its own to Android. */
+enum class MusicSize(val label: String, val w: Float, val h: Float, val provider: Class<out MusicProvider>) {
+    SQUARE("2 by 2", 186f, 186f, MusicProvider::class.java),
+    WIDE("4 by 2", 374f, 186f, MusicWideProvider::class.java),
+    STRIP("4 by 1", 374f, 84f, MusicStripProvider::class.java),
+    SHORT("2 by 1", 186f, 84f, MusicShortProvider::class.java),
 }
 
 /** The shape of a cover or a button. */
@@ -75,7 +83,7 @@ enum class Form(val label: String) {
 
 enum class MusicColors(val label: String) { COVER("From the cover"), WALLPAPER("Wallpaper"), CUSTOM("My own") }
 
-/** The seven that Baldeep saw drawn first. Each can be changed from there. Colors stay, but for the clover's, which are the app icons'. */
+/** The first seven are those that Baldeep saw drawn first. Each can be changed from there. Colors stay, but for the clover's, which are the app icons'. */
 val musicPresets: List<Preset> = listOf(
     Preset("Round cover") { it.copy(musicLayout = MusicLayout.CORNERS, coverShape = Form.CIRCLE, playShape = Form.SQUARE, buttonShape = Form.CIRCLE, songProgress = true) },
     Preset("Full cover") { it.copy(musicLayout = MusicLayout.OVER, coverShape = Form.SQUARE, playShape = Form.PILL, buttonShape = Form.PILL, songProgress = false, songText = true) },
@@ -89,12 +97,34 @@ val musicPresets: List<Preset> = listOf(
     Preset("Loose pieces") { it.copy(musicLayout = MusicLayout.LOOSE, coverShape = Form.CIRCLE, playShape = Form.SQUARE, buttonShape = Form.PILL, songProgress = false, songText = true) },
     Preset("Filled block") { it.copy(musicLayout = MusicLayout.BLOCK, coverShape = Form.SQUARE, playShape = Form.SQUARE, buttonShape = Form.NONE, songProgress = true, songText = true, cardOpacity = 100) },
     Preset("Buttons only") { it.copy(musicLayout = MusicLayout.BUTTONS, coverShape = Form.NONE, playShape = Form.PILL, buttonShape = Form.PILL, songProgress = false) },
+    // The mixes from the picture of built looks, which Baldeep missed here
+    Preset("All clovers") { it.copy(musicLayout = MusicLayout.CORNERS, coverShape = Form.CLOVER, playShape = Form.CLOVER, buttonShape = Form.CLOVER, songProgress = true) },
+    Preset("Clover ring") { it.copy(musicLayout = MusicLayout.CORNERS, coverShape = Form.CLOVER, playShape = Form.SQUARE, buttonShape = Form.CIRCLE, songProgress = true) },
+    Preset("All flowers") { it.copy(musicLayout = MusicLayout.CORNERS, coverShape = Form.FLOWER, playShape = Form.FLOWER, buttonShape = Form.FLOWER, songProgress = true) },
+    Preset("Leaves") { MusicReady.CREAM.on(it).copy(musicLayout = MusicLayout.BELOW, coverShape = Form.LEAF, playShape = Form.LEAF, buttonShape = Form.LEAF, songProgress = true) },
+    Preset("Round and full") { it.copy(musicLayout = MusicLayout.OVER, coverShape = Form.CIRCLE, playShape = Form.PILL, buttonShape = Form.PILL, songProgress = true, songText = true) },
+    Preset("Plain icons") { it.copy(musicLayout = MusicLayout.OVER, coverShape = Form.SQUARE, playShape = Form.NONE, buttonShape = Form.NONE, songProgress = true, songText = true) },
+    Preset("Square ring") { it.copy(musicLayout = MusicLayout.CORNERS, coverShape = Form.SQUARE, playShape = Form.SQUARE, buttonShape = Form.NONE, songProgress = true) },
+    Preset("Flower") { it.copy(musicLayout = MusicLayout.BELOW, coverShape = Form.FLOWER, playShape = Form.CLOVER, buttonShape = Form.SQUARE, songProgress = false, musicColors = MusicColors.WALLPAPER) },
 )
 
 val Style.showsText get() = songText && musicLayout !in listOf(MusicLayout.CORNERS, MusicLayout.BELOW, MusicLayout.BUTTONS)
 
 /** Whether there is a place to show how far the song is: without a cover, there is no ring. */
 val Style.canShowProgress get() = coverShape != Form.NONE || musicLayout in listOf(MusicLayout.CARD, MusicLayout.BLOCK, MusicLayout.OVER)
+
+private fun same(p: MusicPlan) = listOf(p.cover, p.buttons, p.text, p.way, p.card, p.block, p.pill, p.over)
+
+/** The ready-made looks for a widget of this size, those made for it first, and none that comes out like one before it. */
+fun looksAt(s: Style, w: Float, h: Float): List<Preset> = musicPresets.distinctBy { one ->
+    val look = one.apply(s)
+    val p = MusicPlan.of(look, w, h)
+    listOf(same(p), look.coverShape.takeIf { p.cover != null }, look.playShape, look.buttonShape.takeIf { p.buttons.size > 1 }, look.musicColors, look.musicMain, look.musicOther, look.musicCard)
+}.sortedBy { one -> one.apply(s).musicLayout.size.let { (a, b) -> if (max(a / w, w / a) < 1.35f && max(b / h, h / b) < 1.35f) 0 else 1 } }
+
+/** The placements that differ at this size. Of those that come out the same, the one in use, else the first. */
+fun placementsAt(s: Style, w: Float, h: Float): List<MusicLayout> =
+    MusicLayout.entries.groupBy { same(MusicPlan.of(s.copy(musicLayout = it), w, h)) }.values.map { all -> s.musicLayout.takeIf { it in all } ?: all.first() }.sorted()
 
 /** Colors to take as they are. The first is the play button's, by which it goes. */
 enum class MusicReady(val label: String, val main: Int, val other: Int, val card: Int) {
@@ -104,7 +134,8 @@ enum class MusicReady(val label: String, val main: Int, val other: Int, val card
     BLUE("Blue", 0xFF6AA8FF.toInt(), 0xFF14315C.toInt(), 0xFF0B1C36.toInt()),
     PURPLE("Purple", 0xFFB39DFF.toInt(), 0xFF33235F.toInt(), 0xFF1D1438.toInt()),
     PINK("Pink", 0xFFF584BC.toInt(), 0xFF501F3B.toInt(), 0xFF2D1121.toInt()),
-    WHITE("White", 0xFFF7F7F7.toInt(), 0xFF2B2B2B.toInt(), 0xFF161616.toInt());
+    WHITE("White", 0xFFF7F7F7.toInt(), 0xFF2B2B2B.toInt(), 0xFF161616.toInt()),
+    CREAM("Cream", 0xFFF3EAD2.toInt(), 0xFF0B0B08.toInt(), 0xFF1B1A10.toInt());
 
     fun on(s: Style) = s.copy(musicColors = MusicColors.CUSTOM, musicMain = main, musicOther = other, musicCard = card)
 }

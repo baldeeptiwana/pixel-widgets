@@ -153,6 +153,8 @@ data class Style(
     val lowLevel: Int = 20,
     val tapBattery: String = Tap.BATTERY,
     // Music
+    /** What size a new widget is added in. Not that of one on the Home screen, which only the person can change. */
+    val musicSize: MusicSize = MusicSize.SQUARE,
     val musicLayout: MusicLayout = MusicLayout.CORNERS,
     val coverShape: Form = Form.CIRCLE,
     val playShape: Form = Form.SQUARE,
@@ -216,7 +218,7 @@ data class Style(
         put("apps", JSONArray(apps)); put("iconColors", iconColors.name); put("iconBack", iconBack); put("iconFront", iconFront)
         put("iconShape", iconShape.name); put("iconSize", iconSize); put("appNames", appNames); put("plus", plus)
         put("batteryLook", batteryLook.name); put("lowLevel", lowLevel); put("tapBattery", tapBattery)
-        put("musicForm", 2); put("musicLayout", musicLayout.name); put("coverShape", coverShape.name); put("playShape", playShape.name); put("buttonShape", buttonShape.name)
+        put("musicForm", 2); put("musicSize", musicSize.name); put("musicLayout", musicLayout.name); put("coverShape", coverShape.name); put("playShape", playShape.name); put("buttonShape", buttonShape.name)
         put("thumbsUp", thumbsUp); put("thumbsDown", thumbsDown); put("songText", songText); put("songProgress", songProgress)
         put("musicColors", musicColors.name); put("musicMain", musicMain); put("musicOther", musicOther); put("musicCard", musicCard); put("musicApp", musicApp)
     }.toString()
@@ -305,6 +307,7 @@ data class Style(
                 batteryLook = pick(o.optString("batteryLook"), d.batteryLook),
                 lowLevel = o.optInt("lowLevel", d.lowLevel).coerceIn(0, 50),
                 tapBattery = o.optString("tapBattery", d.tapBattery),
+                musicSize = pick(o.optString("musicSize"), d.musicSize),
                 musicLayout = pick(o.optString("musicLayout"), d.musicLayout),
                 // Up to 1.34 the buttons alone still had a cover
                 coverShape = if (o.optInt("musicForm", 1) < 2 && o.optString("musicLayout") == MusicLayout.BUTTONS.name) Form.NONE else pick(o.optString("coverShape"), d.coverShape),

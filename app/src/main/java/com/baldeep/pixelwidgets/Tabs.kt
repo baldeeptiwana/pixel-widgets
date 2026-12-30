@@ -234,7 +234,7 @@ private fun aboutKind(kind: Kind) = when (kind) {
 fun AllTab(data: FitData?, placed: List<Placed>, extras: List<Extra> = emptyList()) = Tab(Page.ALL) { shown ->
     val ctx = LocalContext.current
     @Composable
-    fun picture(kind: Kind, most: Float) = if (kind == Kind.MUSIC) Styles.load(ctx, kind, 0).let { s -> s.musicLayout.size.let { (w, h) -> WidgetPicture(kind, s, null, w, h, most) } }
+    fun picture(kind: Kind, most: Float) = if (kind == Kind.MUSIC) Styles.load(ctx, kind, 0).let { s -> WidgetPicture(kind, s, null, s.musicSize.w, s.musicSize.h, most) }
         else WidgetPicture(kind, Styles.load(ctx, kind, 0), data ?: FitData.sample, if (kind == Kind.FOLDER) 300f else 330f, if (kind == Kind.CLOCK) 96f else if (kind == Kind.FIT || kind == Kind.BATTERY) 92f else 170f, most)
     when (shown) {
         Shown.TILES -> {

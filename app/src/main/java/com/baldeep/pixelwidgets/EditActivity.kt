@@ -248,6 +248,9 @@ fun Editor(
     var tall by rememberSaveable { mutableStateOf(false) }
     var trying by rememberSaveable { mutableStateOf(Trying.NOW) }
     var moment by rememberSaveable { mutableStateOf(Moment.NOW) }
+    // A placed music widget can be looked at in other sizes, a new one is added in the size chosen
+    var tried by rememberSaveable { mutableStateOf<MusicSize?>(null) }
+    val at = (if (placed) tried else s.musicSize)?.let { it.w to it.h } ?: (w to h)
     val ctx = LocalContext.current
     var fetched by remember { mutableIntStateOf(0) }
     LaunchedEffect(s.scheme, s.weather, s.lat1, s.lon1, s.lat2, s.lon2) {
@@ -265,9 +268,8 @@ fun Editor(
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             key(fetched) {
-                // Before it is placed, a music widget shows in the size that suits its arrangement
-                val (mw, mh) = if (kind == Kind.MUSIC && !placed) s.musicLayout.size else w to if (tall) 190f else h
-                WidgetPreview(kind, s, data, mw, mh, ground, tried(ctx, kind, s, trying, moment))
+                val (mw, mh) = if (kind == Kind.MUSIC) at else w to if (tall) 190f else h
+                WidgetPreview(kind, s, data, mw, mh, ground, triedPower(ctx, kind, s, trying, moment))
             }
             if (kind == Kind.BATTERY) Chips(Trying.entries, { it.label }, { trying == it }) { trying = it }
             if (kind == Kind.BATTERY && s.batteryLook == BatteryLook.SUN) Chips(Moment.entries, { it.label }, { moment == it }) { moment = it }
@@ -293,11 +295,14 @@ fun Editor(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when {
-                tabs[tab] == "Look" -> Look(kind, s, if (placed) w to h else null, onChange)
+                tabs[tab] == "Look" -> {
+                    if (kind == Kind.MUSIC) MusicSizes(if (placed) tried else s.musicSize, placed) { if (placed) tried = it else if (it != null) onChange(s.copy(musicSize = it)) }
+                    Look(kind, s, at, onChange)
+                }
                 tabs[tab] == "Player" -> MusicPlayer(s, onChange)
                 tabs[tab] == "Saved" -> Saved(kind, s, onChange)
                 tabs[tab] == "Apps" -> AppsTab(s, onChange)
-                tabs[tab] == "Battery" -> BatteryTab(s, tried(ctx, kind, s, trying, moment), onChange)
+                tabs[tab] == "Battery" -> BatteryTab(s, triedPower(ctx, kind, s, trying, moment), onChange)
                 tabs[tab] == "Clocks" -> Clocks(s, onChange)
                 tabs[tab] == "Weather" -> WeatherTab(s, onChange)
                 else -> Numbers(s, onChange)
@@ -313,7 +318,7 @@ private fun colorName(c: Int, auto: String) = if (c == AUTO) auto else if (c == 
 internal fun sum(vararg parts: String?) = parts.filterNotNull().joinToString(" · ")
 
 @Composable
-private fun Look(kind: Kind, s: Style, at: Pair<Float, Float>?, set: (Style) -> Unit) {
+private fun Look(kind: Kind, s: Style, at: Pair<Float, Float>, set: (Style) -> Unit) {
     val blocks = s.fitLayout == FitLayout.BLOCKS
     Section("Ready-made looks", presets(kind).firstOrNull { it.apply(s) == s }?.label ?: "Start from one, or use your own", first = true) {
         if (kind == Kind.MUSIC) MusicTiles(s, at, set)
@@ -412,7 +417,7 @@ private enum class Moment(val label: String) {
 }
 
 /** The battery and the sky to show in the preview. Null for the phone's own, now. */
-private fun tried(ctx: Context, kind: Kind, s: Style, level: Trying, moment: Moment): Power? {
+private fun triedPower(ctx: Context, kind: Kind, s: Style, level: Trying, moment: Moment): Power? {
     if (kind != Kind.BATTERY) return null
     val power = level.power()
     val sky = (if (s.batteryLook == BatteryLook.SUN) moment.at(ctx, s.city1) else null) ?: return power
