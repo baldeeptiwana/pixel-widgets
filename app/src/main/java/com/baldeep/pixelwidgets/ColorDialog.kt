@@ -1,6 +1,7 @@
 package com.baldeep.pixelwidgets
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color as AColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -12,6 +13,7 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -27,35 +30,52 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** The colors picked last, the newest first, for every widget. */
 object RecentColors {
@@ -129,7 +149,7 @@ fun ColorPicker(start: Int, modifier: Modifier = Modifier, onColor: (Int) -> Uni
     }
     fun take(c: Int) {
         val hsv = FloatArray(3).also { AColor.colorToHSV(c, it) }
-        // Gray has no hue of its own, so the bar stays where it was
+        // Gray has no hue of its own, so the last one stays
         if (hsv[1] > 0f) hue = hsv[0]
         sat = hsv[1]; light = hsv[2]; color = c
         onColor(c)
@@ -137,7 +157,7 @@ fun ColorPicker(start: Int, modifier: Modifier = Modifier, onColor: (Int) -> Uni
 
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), Arrangement.spacedBy(8.dp)) {
-            listOf("Colors", "Custom").forEachIndexed { i, name -> FilterChip(tab == i, { tab = i; typing = null }, { Text(name) }) }
+            listOf("Colors", "Palette").forEachIndexed { i, name -> FilterChip(tab == i, { tab = i; typing = null }, { Text(name) }) }
         }
         if (tab == 0) {
             ReadyColors.rows.forEach { Swatches(it, color, ::take) }
@@ -148,27 +168,12 @@ fun ColorPicker(start: Int, modifier: Modifier = Modifier, onColor: (Int) -> Uni
                 Swatches(recent, color, ::take)
             }
         } else {
-            val pure = Color.hsv(hue.coerceIn(0f, 360f), 1f, 1f)
-            Canvas(
-                Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(20.dp)).testTag("area")
-                    .semantics { contentDescription = "Color area. Drag to the right for a stronger color, up for a brighter one." }
-                    .pointerInput(Unit) {
-                        fun at(p: Offset) = move(s = (p.x / size.width).coerceIn(0f, 1f), l = 1 - (p.y / size.height).coerceIn(0f, 1f))
-                        awaitEachGesture {
-                            val down = awaitFirstDown()
-                            down.consume()
-                            at(down.position)
-                            drag(down.id) { it.consume(); at(it.position) }
-                        }
-                    },
-            ) {
-                drawRect(Brush.horizontalGradient(listOf(Color.White, pure)))
-                drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
-                val r = 12.dp.toPx()
-                val spot = Offset((sat * size.width).coerceIn(r, size.width - r), ((1 - light) * size.height).coerceIn(r, size.height - r))
-                drawCircle(Color(color), r, spot)
-                drawCircle(Color.Black.copy(alpha = 0.45f), r, spot, style = Stroke(5.dp.toPx()))
-                drawCircle(Color.White, r, spot, style = Stroke(3.dp.toPx()))
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(16.dp)) {
+                Palette(hue, sat, Modifier.weight(1f)) { h, s ->
+                    // On a nearly black color every point would give black again
+                    move(h, s, if (light < 0.2f) 1f else light)
+                }
+                Brightness(light, Color.hsv(hue.coerceIn(0f, 360f), sat, 1f), Modifier.fillMaxHeight()) { move(l = it) }
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -185,9 +190,6 @@ fun ColorPicker(start: Int, modifier: Modifier = Modifier, onColor: (Int) -> Uni
                     label = { Text("Color code") }, singleLine = true, isError = parseColor(code) == null,
                 )
             }
-            Bar("Hue", hue / 360f, List(7) { Color.hsv(it * 60f % 360f, 1f, 1f) }) { move(h = it * 360f) }
-            Bar("Strength", sat, List(2) { Color.hsv(hue.coerceIn(0f, 360f), it.toFloat(), light) }) { move(s = it) }
-            Bar("Brightness", light, List(2) { Color.hsv(hue.coerceIn(0f, 360f), sat, it.toFloat()) }) { move(l = it) }
         }
     }
 }
@@ -219,18 +221,89 @@ private fun Half(label: String, color: Int, modifier: Modifier) {
     }
 }
 
-/** A slider on the colors that it leads to. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Every point that the finger touches or drags over, also when it leaves the area. */
+private fun Modifier.touches(at: PointerInputScope.(Offset) -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        down.consume()
+        at(down.position)
+        drag(down.id) { it.consume(); at(it.position) }
+    }
+}
+
+private fun DrawScope.knob(at: Offset, color: Color) {
+    val r = 12.dp.toPx()
+    drawCircle(color, r, at)
+    drawCircle(Color.Black.copy(alpha = 0.45f), r, at, style = Stroke(5.dp.toPx()))
+    drawCircle(Color.White, r, at, style = Stroke(3.dp.toPx()))
+}
+
+/** The hexagon of all colors: white in the middle, stronger toward the edge, each color in its own direction. */
+object Hexagon {
+    /** How far the edge is from the middle in the direction of [hue], for corners at the distance 1. */
+    fun edge(hue: Float) = (cos(PI / 6) / cos(Math.toRadians(hue.mod(60f) - 30.0))).toFloat()
+
+    /** The hue and the strength at [x] and [y] from the middle. Outside of the hexagon, those of the edge. */
+    fun at(x: Float, y: Float): Pair<Float, Float> {
+        val hue = Math.toDegrees(atan2(-y, x).toDouble()).toFloat().mod(360f)
+        return hue to (hypot(x, y) / edge(hue)).coerceAtMost(1f)
+    }
+
+    fun spot(hue: Float, sat: Float): Offset {
+        val a = Math.toRadians(hue.toDouble())
+        return Offset(cos(a).toFloat(), -sin(a).toFloat()) * (sat * edge(hue))
+    }
+
+    val picture by lazy {
+        val w = 360
+        val h = (w * HEIGHT).roundToInt()
+        val dots = IntArray(w * h) { n ->
+            val (hue, sat) = at((n % w + 0.5f) / w * 2 - 1, ((n / w + 0.5f) / h * 2 - 1) * HEIGHT)
+            AColor.HSVToColor(floatArrayOf(hue, sat, 1f))
+        }
+        Bitmap.createBitmap(dots, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+    const val HEIGHT = 0.8660254f
+}
+
 @Composable
-private fun Bar(label: String, value: Float, colors: List<Color>, set: (Float) -> Unit) {
-    Text(label, Modifier.padding(top = 10.dp))
-    Slider(
-        value, set, Modifier.height(36.dp).semantics { contentDescription = label },
-        thumb = {
-            Box(Modifier.size(26.dp).clip(CircleShape).background(Color.White).padding(3.dp).clip(CircleShape).background(
-                if (colors.size > 2) Color.hsv((value * 360f).coerceIn(0f, 360f), 1f, 1f) else androidx.compose.ui.graphics.lerp(colors[0], colors[1], value),
-            ))
-        },
-        track = { Box(Modifier.fillMaxWidth().height(16.dp).clip(CircleShape).background(Brush.horizontalGradient(colors)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)) },
-    )
+private fun Palette(hue: Float, sat: Float, modifier: Modifier, pick: (Float, Float) -> Unit) {
+    val now by rememberUpdatedState(pick)
+    Canvas(
+        modifier.aspectRatio(1 / Hexagon.HEIGHT).testTag("palette")
+            .semantics { contentDescription = "All colors. Drag to pick one: white is in the middle, strong colors are at the edge." }
+            .touches { p -> Hexagon.at((p.x * 2 - size.width) / size.width, (p.y * 2 - size.height) / size.width).let { (h, s) -> now(h, s) } },
+    ) {
+        val r = size.width / 2
+        val shape = Path().apply {
+            for (k in 0 until 6) (center + Hexagon.spot(k * 60f, 1f) * r).let { if (k == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) }
+            close()
+        }
+        clipPath(shape) { drawImage(Hexagon.picture, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())) }
+        knob(center + Hexagon.spot(hue, sat) * r, Color.hsv(hue.coerceIn(0f, 360f), sat, 1f))
+    }
+}
+
+/** Upright, from the full color down to black. */
+@Composable
+private fun Brightness(value: Float, full: Color, modifier: Modifier, set: (Float) -> Unit) {
+    val now by rememberUpdatedState(set)
+    val line = MaterialTheme.colorScheme.outlineVariant
+    Canvas(
+        modifier.width(32.dp).testTag("brightness")
+            .semantics {
+                contentDescription = "Brightness"
+                progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
+                setProgress { now(it.coerceIn(0f, 1f)); true }
+            }
+            .touches { p -> 12.dp.toPx().let { r -> now((1 - (p.y - r) / (size.height - 2 * r)).coerceIn(0f, 1f)) } },
+    ) {
+        val r = 12.dp.toPx()
+        val wide = 18.dp.toPx()
+        val from = Offset((size.width - wide) / 2, 0f)
+        val area = Size(wide, size.height)
+        drawRoundRect(Brush.verticalGradient(listOf(full, Color.Black), r, size.height - r), from, area, CornerRadius(wide / 2))
+        drawRoundRect(line, from, area, CornerRadius(wide / 2), Stroke(1.dp.toPx()))
+        knob(Offset(center.x, r + (1 - value) * (size.height - 2 * r)), lerp(Color.Black, full, value))
+    }
 }

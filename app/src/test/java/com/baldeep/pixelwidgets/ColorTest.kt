@@ -11,14 +11,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -58,6 +56,16 @@ class ColorTest {
     }
 
     @Test
+    fun everyColorHasItsPlaceOnTheHexagon() {
+        for (hue in 0 until 360 step 7) for (sat in listOf(0.1f, 0.5f, 1f)) {
+            val p = Hexagon.spot(hue.toFloat(), sat)
+            val (h, s) = Hexagon.at(p.x, p.y)
+            assertEquals(hue.toFloat(), if (hue == 0 && h > 359f) h - 360 else h, 0.1f)
+            assertEquals(sat, s, 0.001f)
+        }
+    }
+
+    @Test
     fun keepsTheLastSixColors() {
         for (c in 1..7) RecentColors.add(ctx, c)
         RecentColors.add(ctx, 4)
@@ -78,15 +86,22 @@ class ColorTest {
         rule.runOnIdle { assertEquals("white in one tap", AColor.WHITE, got) }
         rule.onNodeWithContentDescription("Recent color #336699").performClick()
         rule.runOnIdle { assertEquals(0xFF336699.toInt(), got) }
-        rule.onNodeWithText("Custom").performClick()
-        rule.onNodeWithTag("area").performTouchInput { down(Offset(width / 2f, height / 2f)); moveTo(Offset(width * 0.9f, height * 0.6f)); moveTo(Offset(width + 50f, -50f)); up() }
-        rule.runOnIdle { val hsv = FloatArray(3).also { AColor.colorToHSV(got, it) }; assertTrue(hsv[1] > 0.99f && hsv[2] > 0.99f) }
-        rule.onNodeWithTag("area").performTouchInput { down(Offset(width / 2f, height - 9f)); moveTo(Offset(-20f, height + 20f)); up() }
-        rule.runOnIdle { assertEquals("bottom left is black", AColor.BLACK, got) }
+        rule.onNodeWithText("Palette").performClick()
+        val palette = rule.onNodeWithTag("palette")
+        fun hsv() = FloatArray(3).also { AColor.colorToHSV(got, it) }
+        // Red is at the right corner, and a finger that leaves the palette stays on its edge
+        palette.performTouchInput { down(center); moveTo(Offset(width * 0.7f, height / 2f)); moveTo(Offset(width + 90f, height / 2f)); up() }
+        rule.runOnIdle { assertTrue(hsv().let { (it[0] < 1f || it[0] > 359f) && it[1] > 0.99f && it[2] in 0.59f..0.61f }) }
+        rule.onNodeWithTag("brightness").performTouchInput { down(center); moveTo(Offset(width / 2f, -30f)); up() }
+        rule.runOnIdle { assertEquals("full red", 1f, hsv()[2], 0.01f) }
+        palette.performTouchInput { down(center); up() }
+        rule.runOnIdle { assertTrue("the middle is white", hsv().let { it[1] < 0.02f && it[2] > 0.99f }) }
+        rule.onNodeWithTag("brightness").performTouchInput { down(center); moveTo(Offset(width / 2f, height + 30f)); up() }
+        rule.runOnIdle { assertEquals("the bottom is black", AColor.BLACK, got) }
+        palette.performTouchInput { down(Offset(width * 0.02f, height / 2f)); up() }
+        rule.runOnIdle { assertTrue("from black, a touch still gives a color", hsv().let { it[0] in 179f..181f && it[1] > 0.9f && it[2] > 0.99f }) }
         rule.onNodeWithText("Before").performClick()
         rule.runOnIdle { assertEquals("exactly the first color", olive, got) }
-        rule.onNodeWithContentDescription("Hue").performSemanticsAction(SemanticsActions.SetProgress) { it(2f / 3) }
-        rule.runOnIdle { val hsv = FloatArray(3).also { AColor.colorToHSV(got, it) }; assertEquals(240f, hsv[0], 2f) }
         // The cursor in a text field blinks for ever, so from here on the clock moves by hand
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText(colorCode(got)).performClick()
@@ -103,9 +118,9 @@ class ColorTest {
         rule.onNodeWithContentDescription("White").performClick()
         rule.waitForIdle()
         rule.onNode(isDialog()).captureRoboImage("build/pictures/color-picker.png")
-        rule.onNodeWithText("Custom").performClick()
-        rule.onNodeWithTag("area").performTouchInput { down(Offset(width * 0.62f, height * 0.12f)); up() }
+        rule.onNodeWithText("Palette").performClick()
+        rule.onNodeWithTag("palette").performTouchInput { down(Offset(width * 0.7f, height * 0.3f)); up() }
         rule.waitForIdle()
-        rule.onNode(isDialog()).captureRoboImage("build/pictures/color-picker-custom.png")
+        rule.onNode(isDialog()).captureRoboImage("build/pictures/color-picker-palette.png")
     }
 }
