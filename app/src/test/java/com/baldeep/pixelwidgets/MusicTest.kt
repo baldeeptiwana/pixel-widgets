@@ -262,7 +262,7 @@ class MusicTest {
     @Test
     fun editor() {
         listOf(preset(0) to 0, preset(3) to 1).forEach { (s, tab) ->
-            captureRoboImage("build/pictures/editor-music-$tab.png") { AppTheme { Surface { Editor(Kind.MUSIC, s, null, 186f, 186f, true, tab, {}, {}) } } }
+            captureRoboImage("build/pictures/editor-music-$tab.png") { AppTheme { Scene { Editor(Kind.MUSIC, s, null, 186f, 186f, true, tab, {}, {}) } } }
         }
         captureRoboImage("build/pictures/editor-music-look.png") {
             AppTheme { Surface { Column(Modifier.requiredSize(411.dp, 1100.dp).padding(16.dp), Arrangement.spacedBy(12.dp)) { MusicLookSections(preset(0).withColor(0xFF1DB6A8.toInt()), 186f to 186f) {} } } }

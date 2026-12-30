@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -212,7 +211,7 @@ fun ColorPicker(start: Int, modifier: Modifier = Modifier, boxed: Boolean = fals
 
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            listOf("Colors", "Palette").forEachIndexed { i, name -> FilterChip(tab == i, { tab = i; typing = null }, { Text(name) }) }
+            listOf("Colors", "Palette").forEachIndexed { i, name -> PickChip(tab == i, { tab = i; typing = null }, { Text(name) }) }
             Box(Modifier.weight(1f))
             if (tab == 1 && typing == null) TextButton(onClick = { typing = colorCode(color) }) { Text(colorCode(color)) }
             if (boxed) Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Color(color)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)).semantics { contentDescription = "Your color" })

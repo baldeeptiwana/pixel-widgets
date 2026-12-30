@@ -35,7 +35,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -75,9 +74,9 @@ class CursorActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 BarColors()
-                Surface(Modifier.fillMaxSize()) {
+                Scene(calm = true) {
                     val state = rememberCursor()
-                    CursorScreen(state.style, state.allowed, { toFirstScreen() }, state.open, { openAppInfo(this) }, state.giveUp, ::addTile, { startActivity(Intent(Settings.ACTION_SETTINGS)) }, CursorService.ran(this), state.change)
+                    CursorScreen(state.style, state.allowed, { toFirstScreen() }, state.open, { openAppInfo(this@CursorActivity) }, state.giveUp, ::addTile, { startActivity(Intent(Settings.ACTION_SETTINGS)) }, CursorService.ran(this@CursorActivity), state.change)
                 }
             }
         }
@@ -151,21 +150,16 @@ fun CursorAsk(onNo: () -> Unit, onYes: () -> Unit) = AlertDialog(
 fun CursorScreen(s: CursorStyle, allowed: Boolean, onBack: () -> Unit, onAllow: () -> Unit, onInfo: () -> Unit, onGiveUp: () -> Unit, onTile: () -> Unit = {}, onGestures: () -> Unit = {}, ran: Boolean = false, onChange: (CursorStyle) -> Unit) {
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     val works = s.on && allowed
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { androidx.compose.material3.Icon(painterResource(R.drawable.ic_back), "Back") }
-            Text("One-handed cursor", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
-        }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    SubScreen("One-handed cursor", onBack) {
             // Waiting for Android, the switch is off, and a tap on it asks again
             fun flip() = if (s.on && !allowed) onAllow() else onChange(s.copy(on = !s.on))
-            Card(onClick = ::flip, shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Frosted(onClick = ::flip) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Use the cursor", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Switch(works, { flip() }, Modifier.semantics { contentDescription = "Use the cursor" })
                 }
             }
-            if (s.on && !allowed) Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            if (s.on && !allowed) Frosted(warn = true) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(if (ran) "Android has stopped the cursor" else "Android hasn't allowed it yet", style = MaterialTheme.typography.titleMedium)
                     Text(if (ran) "In Accessibility, choose One-handed cursor and turn it on. If it is on there already, turn it off and on again." else "In Accessibility, choose One-handed cursor and turn it on.", style = MaterialTheme.typography.bodyMedium)
@@ -260,7 +254,6 @@ fun CursorScreen(s: CursorStyle, allowed: Boolean, onBack: () -> Unit, onAllow: 
                 "It doesn't show on the lock screen. It makes touches only when you use it, doesn't ask to read your screen and sends nothing. Some banking apps may complain while an app has this permission.",
                 style = MaterialTheme.typography.bodyMedium, color = soft,
             )
-        }
     }
 }
 
@@ -289,7 +282,7 @@ private fun <T> Pictures(title: String, all: List<T>, label: (T) -> String, on: 
     val ctx = LocalContext.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         all.forEach { one ->
-            FilterChip(on == one, { pick(one) }, { Text(label(one)) }, leadingIcon = {
+            PickChip(on == one, { pick(one) }, { Text(label(one)) }, leadingIcon = {
                 Canvas(Modifier.size(24.dp)) { draw(ctx, CursorPen(density * .6f), drawContext.canvas.nativeCanvas, size.width, size.height, one) }
             })
         }
@@ -304,8 +297,8 @@ private fun Tint(title: String, value: Int, set: (Int) -> Unit) {
     val own = fixed.none { it.second == value }
     Group(title) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            fixed.forEach { (name, color) -> FilterChip(value == color, { set(color) }, { Text(name) }) }
-            FilterChip(own, { custom = true }, { Text("Custom") }, leadingIcon = if (!own) null else {
+            fixed.forEach { (name, color) -> PickChip(value == color, { set(color) }, { Text(name) }) }
+            PickChip(own, { custom = true }, { Text("Custom") }, leadingIcon = if (!own) null else {
                 { Canvas(Modifier.size(18.dp)) { drawCircle(Color(value)) } }
             })
         }
@@ -323,7 +316,7 @@ private fun Choice(title: String, about: String, on: Boolean, set: (Boolean) -> 
 }
 
 @Composable
-private fun Block(content: @Composable () -> Unit) = Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+private fun Block(content: @Composable () -> Unit) = Frosted {
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { content() }
 }
 
@@ -336,7 +329,7 @@ fun cursorExtra(): Extra {
 }
 
 fun cursorExtra(s: CursorStyle, allowed: Boolean, ran: Boolean, flip: (Boolean) -> Unit, open: () -> Unit) = Extra(
-    "One-handed cursor", if (s.on && !allowed && ran) "Android has stopped it. Turn it on again" else if (s.on && !allowed) "Waiting for you to allow it in Android's settings" else "Reach the whole screen with your thumb", R.drawable.ic_cursor, s.on && allowed, flip, open,
+    "One-handed cursor", if (s.on && !allowed && ran) "Android has stopped it. Turn it on again" else if (s.on && !allowed) "Waiting for you to allow it in Android's settings" else "Reach the whole screen with your thumb", s.on && allowed, flip, open,
 ) { CursorPicture(s.edge) }
 
 /** The top of a phone, with the cursor far from the circle. */

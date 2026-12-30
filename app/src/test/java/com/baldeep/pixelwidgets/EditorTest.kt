@@ -3,7 +3,6 @@ package com.baldeep.pixelwidgets
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
-import androidx.compose.material3.Surface
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -39,7 +38,7 @@ class EditorTest {
     @Test
     fun sectionsOpenAndClose() {
         Weather.sample = { Reading(0, 14.0, 9.0, 11.0, 63.0, 0.0, 16.0, 3.0) }
-        ui.setContent { AppTheme { Surface { Editor(Kind.CLOCK, Style.clock.withSky().copy(details = listOf(Detail.FEELS, Detail.RAIN)), FitData.sample, 374f, 203f, true, 2, {}, {}, onUndo = {}) } } }
+        ui.setContent { AppTheme { Scene { Editor(Kind.CLOCK, Style.clock.withSky().copy(details = listOf(Detail.FEELS, Detail.RAIN)), FitData.sample, 374f, 203f, true, 2, {}, {}, onUndo = {}) } } }
         ui.onNodeWithText("Temperature size").assertExists()
         ui.onNodeWithText("Temperature").performClick()
         ui.onNodeWithText("Temperature size").assertDoesNotExist()

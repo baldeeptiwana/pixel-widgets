@@ -89,7 +89,7 @@ class PicturesTest {
 
     @Test
     fun nothingYet() = captureRoboImage("build/pictures/fit-nothing-yet.png") {
-        AppTheme { Surface { SettingsTab(HealthState(Health.permissions, FitData(day.day, week = List(7) { 0L }))) } }
+        AppTheme { Scene(calm = true) { SettingsTab(HealthState(Health.permissions, FitData(day.day, week = List(7) { 0L }))) } }
     }
 
     private val phone = FitData(day.day, 3001, 2250.0, null, 1479.0, 4.0, 81, listOf(5200, 8100, 10400, 3900, 7600, 11200, 3001), 432, 69, day.asOf, 64, 98, 270, 56.2, 17.1)
@@ -136,7 +136,7 @@ class PicturesTest {
 
     @Test
     fun gapsAreNamed() = captureRoboImage("build/pictures/fit-gaps.png") {
-        AppTheme { Surface { SettingsTab(HealthState(Health.permissions, phone.copy(bpm = null, resting = null), gaps = listOf("heart rate" to false, "resting heart rate" to true))) } }
+        AppTheme { Scene(calm = true) { SettingsTab(HealthState(Health.permissions, phone.copy(bpm = null, resting = null), gaps = listOf("heart rate" to false, "resting heart rate" to true))) } }
     }
 
     @Test
@@ -166,7 +166,7 @@ class PicturesTest {
         assertEquals(clock, Styles.load(ctx, Kind.CLOCK, 0))
         Looks.useOnAll(ctx, Kind.CLOCK, Style.fit.copy(corner = 3))
         assertEquals(clock, Setups.all(ctx, Kind.CLOCK).first { it.name == null }.style)
-        captureRoboImage("build/pictures/editor-saved.png") { AppTheme { Surface { Editor(Kind.FIT, fit, phone, 374f, 203f, true, 2, {}, {}) } } }
+        captureRoboImage("build/pictures/editor-saved.png") { AppTheme { Scene { Editor(Kind.FIT, fit, phone, 374f, 203f, true, 2, {}, {}) } } }
     }
 
     /** Words on a block must be readable on both its filled and its empty part, whatever color is picked. */
@@ -291,7 +291,7 @@ class PicturesTest {
 
     @Test
     fun editorWeather() = under(2, 0) {
-        captureRoboImage("build/pictures/editor-weather.png") { AppTheme { Surface { Editor(Kind.CLOCK, Style.clock.withSky(), day, 360f, 92f, true, 2, {}, {}, onUndo = {}) } } }
+        captureRoboImage("build/pictures/editor-weather.png") { AppTheme { Scene { Editor(Kind.CLOCK, Style.clock.withSky(), day, 360f, 92f, true, 2, {}, {}, onUndo = {}) } } }
     }
 
     /** The case from the phone: Fredoka, medium, 84%, on a 374 x 96 widget. */
@@ -472,17 +472,17 @@ class PicturesTest {
 
     @Test
     fun editorLook() = captureRoboImage("build/pictures/editor-look.png") {
-        AppTheme { Surface { Editor(Kind.FIT, Style.fit, day, 360f, 92f, false, 0, {}, {}) } }
+        AppTheme { Scene { Editor(Kind.FIT, Style.fit, day, 360f, 92f, false, 0, {}, {}) } }
     }
 
     @Test
     fun editorNumbers() = captureRoboImage("build/pictures/editor-numbers.png") {
-        AppTheme { Surface { Editor(Kind.FIT, Style.fit, day, 360f, 92f, true, 1, {}, {}, sample = true) } }
+        AppTheme { Scene { Editor(Kind.FIT, Style.fit, day, 360f, 92f, true, 1, {}, {}, sample = true) } }
     }
 
     @Test
     fun editorClocks() = captureRoboImage("build/pictures/editor-clocks.png") {
-        AppTheme { Surface { Editor(Kind.CLOCK, Style.clock, day, 360f, 92f, true, 1, {}, {}) } }
+        AppTheme { Scene { Editor(Kind.CLOCK, Style.clock, day, 360f, 92f, true, 1, {}, {}) } }
     }
 
     private val newer = Release(25, "1.25", "", 26_426_712, "")

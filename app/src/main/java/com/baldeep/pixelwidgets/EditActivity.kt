@@ -24,15 +24,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,21 +48,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -85,14 +85,16 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /** The settings of one placed widget, or (id 0) those that a new widget starts with. */
 class EditActivity : ComponentActivity() {
@@ -106,7 +108,7 @@ class EditActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 BarColors()
-                Surface(Modifier.fillMaxSize()) {
+                Scene {
                     // A draft, kept when the phone is turned. The Home screen gets it only with Done or Save.
                     var style by rememberSaveable(stateSaver = draft(kind)) { mutableStateOf(Styles.load(this@EditActivity, kind, id)) }
                     val history = rememberSaveable(saver = History.saver(kind)) { History() }
@@ -191,6 +193,13 @@ fun WidgetPreview(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, 
     }
 }
 
+/** The widget straight on the scene. The pale morning gets a darker ground under one without a card, which may be white. */
+@Composable
+fun SceneWidget(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, most: Float, power: Power? = null) {
+    val bare = !AppColors.dark() && kind != Kind.MUSIC && style.cardOpacity < 40
+    Box(if (bare) Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xFF6E734A)) else Modifier) { WidgetPicture(kind, style, data, w, h, most, power) }
+}
+
 /** [power]: a battery to show in place of the phone's own. The widget alone, no taller than [most] and no wider than there is room. */
 @Composable
 fun WidgetPicture(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, most: Float, power: Power? = null) {
@@ -227,14 +236,6 @@ fun WidgetPicture(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, 
     }
 }
 
-/** Under a preview whose numbers are made up. */
-@Composable
-fun SampleNote() = Text(
-    "Sample numbers. Yours appear once Google Health shares today's.",
-    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Editor(
     kind: Kind, s: Style, data: FitData?, w: Float, h: Float, placed: Boolean,
@@ -255,7 +256,7 @@ fun Editor(
     var moment by rememberSaveable { mutableStateOf(Moment.NOW) }
     // A placed music widget can be looked at in other sizes, a new one is added in the size chosen
     var tried by rememberSaveable { mutableStateOf<MusicSize?>(null) }
-    val at = (if (placed) tried else s.musicSize)?.let { it.w to it.h } ?: (w to h)
+    val at = (if (placed) tried else s.musicSize)?.takeIf { kind == Kind.MUSIC }?.let { it.w to it.h } ?: (w to if (tall) 190f else h)
     val ctx = LocalContext.current
     var fetched by remember { mutableIntStateOf(0) }
     LaunchedEffect(s.scheme, s.weather, s.lat1, s.lon1, s.lat2, s.lon2) {
@@ -265,44 +266,39 @@ fun Editor(
             Widgets.updateAll(ctx)
         }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back") }
-            Text(title, Modifier.weight(1f).padding(start = 4.dp, end = 8.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Button(onClick = onDone) { Text(if (placed) "Done" else "Add to Home screen") }
-        }
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+        val done = @Composable { Button(onClick = onDone, Modifier.height(52.dp), contentPadding = PaddingValues(horizontal = 24.dp)) { Text("Done", style = MaterialTheme.typography.titleMedium) } }
+        if (placed) BackBar(title, onBack, done) else BackBar(title, onBack)
+        Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
             key(fetched) {
-                val (mw, mh) = if (kind == Kind.MUSIC) at else w to if (tall) 190f else h
-                WidgetPreview(kind, shown, data, mw, mh, ground, triedPower(ctx, kind, shown, trying, moment))
+                val (mw, mh) = at
+                val power = triedPower(ctx, kind, shown, trying, moment)
+                // Straight on the scene, or on another ground, to see how it does there
+                if (ground == 0) SceneWidget(kind, shown, data, mw, mh, if (kind == Kind.FOLDER || kind == Kind.BATTERY || kind == Kind.MUSIC) 230f else mh, power)
+                else WidgetPreview(kind, shown, data, mw, mh, ground - 1, power)
             }
             if (kind == Kind.BATTERY) Chips(Trying.entries, { it.label }, { trying == it }) { trying = it }
             if (kind == Kind.BATTERY && s.batteryLook == BatteryLook.SUN) Chips(Moment.entries, { it.label }, { moment == it }) { moment = it }
-            if (kind == Kind.FIT && sample) SampleNote()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val grounds = listOf("bright", "dark", "pale")
-                TextButton(onClick = { ground = (ground + 1) % grounds.size }) { Text("Backdrop: ${grounds[ground]}") }
-                if (!placed && kind != Kind.FOLDER && kind != Kind.MUSIC) TextButton(onClick = { tall = !tall }) { Text(if (tall) "Two rows" else "One row") }
-                Box(Modifier.weight(1f))
-                FilledTonalButton(onClick = { onUndo?.invoke() }, Modifier.padding(start = 8.dp), enabled = onUndo != null) {
-                    Icon(painterResource(R.drawable.ic_undo), null, Modifier.size(18.dp))
-                    Text("Undo", Modifier.padding(start = 6.dp))
-                }
+            if (kind == Kind.FIT && sample) Text("Sample numbers. Yours appear once Google Health shares today's.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("Backdrop") { ground = (ground + 1) % 4 }
+                if (!placed && kind != Kind.FOLDER && kind != Kind.MUSIC) PillButton(if (tall) "Two rows" else "One row") { tall = !tall }
+                PillButton("Undo", R.drawable.ic_undo, enabled = onUndo != null) { onUndo?.invoke() }
             }
         }
-        PrimaryTabRow(selectedTabIndex = tab) {
-            tabs.forEachIndexed { i, n ->
-                Tab(tab == i, { tab = i }, text = { Text(n) })
-            }
-        }
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        val round = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
+        val sheet = Modifier.weight(1f).fillMaxWidth().frost(round).background(MaterialTheme.colorScheme.surfaceDim.copy(alpha = .4f))
+        val low = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+        OnPanel { Column(sheet) {
+            Segments(tabs, { it }, tabs[tab], Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp)) { tab = tabs.indexOf(it) }
+            Column(
+                Modifier.weight(1f).fadeTop().verticalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 14.dp).then(if (placed) low else Modifier).padding(bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
             CompositionLocalProvider(LocalTrial provides trial) { when {
                 tabs[tab] == "Look" -> {
                     if (kind == Kind.MUSIC) MusicSizes(if (placed) tried else s.musicSize, placed) { if (placed) tried = it else if (it != null) onChange(s.copy(musicSize = it)) }
-                    Look(kind, s, at, change)
+                    Look(kind, s, data, at, change)
                 }
                 tabs[tab] == "Player" -> MusicPlayer(s, change)
                 tabs[tab] == "Saved" -> Saved(kind, s, change)
@@ -312,7 +308,10 @@ fun Editor(
                 tabs[tab] == "Weather" -> WeatherTab(s, change)
                 else -> Numbers(s, change)
             } }
-        }
+            }
+            // A new widget is made here first, and then added
+            if (!placed) BigButton("Add to Home screen", true, Modifier.then(low).fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), onDone)
+        } }
     }
 }
 
@@ -323,11 +322,11 @@ private fun colorName(c: Int, auto: String) = if (c == AUTO) auto else if (c == 
 internal fun sum(vararg parts: String?) = parts.filterNotNull().joinToString(" · ")
 
 @Composable
-private fun Look(kind: Kind, s: Style, at: Pair<Float, Float>, set: (Style) -> Unit) {
+private fun Look(kind: Kind, s: Style, data: FitData?, at: Pair<Float, Float>, set: (Style) -> Unit) {
     val blocks = s.fitLayout == FitLayout.BLOCKS
     Section("Ready-made looks", presets(kind).firstOrNull { it.apply(s) == s }?.label ?: "Start from one, or use your own", first = true) {
         if (kind == Kind.MUSIC) MusicTiles(s, at, set)
-        else Group("Start from") { Chips(presets(kind), { it.label }, { it.apply(s) == s }) { set(it.apply(s)) } }
+        else LookTiles(kind, s, data, at, set)
         HorizontalDivider()
         SavedLooks(kind, s, set)
     }
@@ -372,9 +371,11 @@ private fun Look(kind: Kind, s: Style, at: Pair<Float, Float>, set: (Style) -> U
     val hasWeights = s.font.fonts.distinct().size > 1
     Section("Text", sum(s.font.label, weights[s.weight].takeIf { hasWeights }, "${s.scale}%")) {
         Group("Font") {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 WidgetFont.entries.forEach { f ->
-                    FilterChip(s.font == f, { set(s.copy(font = f)) }, { Text(f.label, fontFamily = remember(f) { FontFamily(Font(f.fonts[1])) }) })
+                    PictureTile(f.label, s.font == f, 84, 60, { set(s.copy(font = f)) }, fill = true) {
+                        Text(when (kind) { Kind.CLOCK -> "8:53"; Kind.FIT -> "6,482"; Kind.BATTERY -> "72%"; else -> "Aa" }, fontFamily = remember(f) { FontFamily(Font(f.fonts.last())) }, fontSize = 23.sp, maxLines = 1)
+                    }
                 }
             }
         }
@@ -384,12 +385,41 @@ private fun Look(kind: Kind, s: Style, at: Pair<Float, Float>, set: (Style) -> U
             var custom by remember { mutableStateOf(false) }
             val fixed = listOf(0 to "Automatic", AColor.WHITE to "White", AColor.BLACK to "Black")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                fixed.forEach { (c, n) -> FilterChip(s.ink == c, { set(s.copy(ink = c)) }, { Text(n) }) }
-                FilterChip(fixed.none { it.first == s.ink }, { custom = true }, { Text("Custom") })
+                fixed.forEach { (c, n) -> PickChip(s.ink == c, { set(s.copy(ink = c)) }, { Text(n) }) }
+                PickChip(fixed.none { it.first == s.ink }, { custom = true }, { Text("Custom") })
             }
             if (custom) ColorDialog(if (s.ink == 0) AColor.WHITE else s.ink, { custom = false }) { set(s.copy(ink = it)) }
         }
         Toggle("Text shadow", "Easier to read on a busy wallpaper", s.shadow) { set(s.copy(shadow = it)) }
+    }
+}
+
+/** The ready-made looks, each as this widget would be in it. */
+@Composable
+private fun LookTiles(kind: Kind, s: Style, data: FitData?, at: Pair<Float, Float>, set: (Style) -> Unit) = LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    // A slim folder would be too small to be seen
+    val (w, h) = if (kind == Kind.FOLDER) 220f to 150f else at
+    items(presets(kind)) { one ->
+        val look = one.apply(s)
+        PictureTile(one.label, look == s, 118, 84, { set(look) }) { SceneWidget(kind, look, data, w, h, 68f) }
+    }
+}
+
+/** A choice shown by a picture, with its name below. [fill]: the chosen one is filled, and not only framed. */
+@Composable
+fun PictureTile(name: String, on: Boolean, wide: Int, high: Int, pick: () -> Unit, fill: Boolean = false, picture: @Composable () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(22.dp)
+    Column(Modifier.width(wide.dp).semantics(mergeDescendants = true) { selected = on }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            Modifier.fillMaxWidth().height(high.dp).clip(shape).background(if (on && fill) c.primary else wash()).border(3.dp, if (on) c.primary else Color.Transparent, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides if (on && fill) c.onPrimary else c.onSurface) { Box(Modifier.padding(8.dp), contentAlignment = Alignment.Center) { picture() } }
+            // Over the picture, as the widget in it would keep the taps
+            Box(Modifier.matchParentSize().clickable(onClick = pick))
+        }
+        Text(name, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
 
@@ -657,8 +687,8 @@ private fun TapRow(title: String, tap: String, own: List<String>, set: (String) 
     var picking by remember { mutableStateOf(false) }
     Group(title) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            own.forEach { FilterChip(tap == it, { set(it) }, { Text(Tap.label(ctx, it)) }) }
-            FilterChip(tap !in own, { picking = true }, { Text(if (tap in own) "Another app" else Tap.label(ctx, tap)) })
+            own.forEach { PickChip(tap == it, { set(it) }, { Text(Tap.label(ctx, it)) }) }
+            PickChip(tap !in own, { picking = true }, { Text(if (tap in own) "Another app" else Tap.label(ctx, tap)) })
         }
     }
     if (picking) AppDialog({ picking = false }) { set(it); picking = false }
@@ -690,9 +720,7 @@ private fun AppDialog(close: () -> Unit, pick: (String) -> Unit) {
 
 /** A card that holds settings of one kind. */
 @Composable
-fun Panel(content: @Composable ColumnScope.() -> Unit) = Card(
-    shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-) { Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(16.dp), content = content) }
+fun Panel(content: @Composable ColumnScope.() -> Unit) = Frosted(shape = RoundedCornerShape(24.dp)) { Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(16.dp), content = content) }
 
 /** A [Panel] that opens with a tap. Closed, it tells in [now] how things are set. [first]: open from the start. */
 @Composable
@@ -700,14 +728,14 @@ fun Section(title: String, now: String, first: Boolean = false, content: @Compos
     // By name, as another widget setting can add or remove a section above
     key(title) {
         var open by rememberSaveable { mutableStateOf(first) }
-        Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Frosted(shape = RoundedCornerShape(24.dp)) {
             Row(
                 Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Close" else "Open") { open = !open }.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
-                    Text(now, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(now, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(if (open) 180f else 0f))
             }
@@ -730,7 +758,7 @@ fun Group(title: String, content: @Composable () -> Unit) {
 @Composable
 fun <T> Chips(all: List<T>, label: (T) -> String, on: (T) -> Boolean, pick: (T) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        all.forEach { FilterChip(on(it), { pick(it) }, { Text(label(it)) }) }
+        all.forEach { PickChip(on(it), { pick(it) }, { Text(label(it)) }) }
     }
 }
 
@@ -741,12 +769,7 @@ fun Slide(title: String, value: Int, range: IntRange, show: (Int) -> String, set
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Text(show(value), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
         }
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { if (it.roundToInt() != value) set(it.roundToInt()) },
-            valueRange = range.first.toFloat()..range.last.toFloat(),
-            modifier = Modifier.semantics { contentDescription = title },
-        )
+        ThinSlider(value.toFloat(), range.first.toFloat()..range.last.toFloat(), title) { if (it.roundToInt() != value) set(it.roundToInt()) }
     }
 }
 
@@ -794,10 +817,10 @@ fun ColorChoice(title: String, value: Int, auto: String = "Automatic", set: (Int
     var custom by remember { mutableStateOf(false) }
     Group(title) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(value == AUTO, { set(AUTO) }, { Text(auto) })
-            FilterChip(value == FROM_WALLPAPER, { set(FROM_WALLPAPER) }, { Text("Wallpaper") })
+            PickChip(value == AUTO, { set(AUTO) }, { Text(auto) })
+            PickChip(value == FROM_WALLPAPER, { set(FROM_WALLPAPER) }, { Text("Wallpaper") })
             val own = value != AUTO && value != FROM_WALLPAPER
-            FilterChip(own, { custom = true }, { Text("Custom") }, leadingIcon = if (!own) null else {
+            PickChip(own, { custom = true }, { Text("Custom") }, leadingIcon = if (!own) null else {
                 { Box(Modifier.size(18.dp).clip(CircleShape).background(Color(value)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)) }
             })
         }
@@ -880,7 +903,7 @@ private fun WeatherTab(s: Style, set: (Style) -> Unit) {
             Group("Extra details") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Detail.entries.forEach { one ->
-                        FilterChip(one in s.details, { set(s.copy(details = Detail.entries.filter { (it in s.details) != (it == one) })) }, { Text(one.label) })
+                        PickChip(one in s.details, { set(s.copy(details = Detail.entries.filter { (it in s.details) != (it == one) })) }, { Text(one.label) })
                     }
                 }
                 Text("Pick as many as you like. The clock shows those that fit. Make the widget higher for more.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -129,7 +129,7 @@ class ColorTest {
         var style by mutableStateOf(Style.battery.copy(batteryLook = BatteryLook.BLOCK))
         val before = style
         var changes = 0
-        rule.setContent { AppTheme { Surface(Modifier.fillMaxSize()) { Editor(Kind.BATTERY, style, null, 374f, 96f, true, 1, { style = it; changes++ }, {}) } } }
+        rule.setContent { AppTheme { Scene { Editor(Kind.BATTERY, style, null, 374f, 96f, true, 1, { style = it; changes++ }, {}) } } }
         fun sample() = rule.runOnIdle { drawn().toList() }
         val first = sample()
         fun open() { rule.onNodeWithText("Battery color").performScrollTo().performClick(); rule.onAllNodesWithText("Custom").onFirst().performScrollTo().performClick() }

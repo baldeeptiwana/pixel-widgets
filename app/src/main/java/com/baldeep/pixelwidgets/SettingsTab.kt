@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,19 +14,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
@@ -48,40 +43,31 @@ data class HealthState(
     val failure: String? = null, val gaps: List<Pair<String, Boolean>> = emptyList(),
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsTab(
     health: HealthState, usage: Boolean = false, update: @Composable () -> Unit = {}, updating: Boolean = false,
     onConnect: () -> Unit = {}, onAsk: () -> Unit = {}, onUsage: () -> Unit = {}, onInfo: () -> Unit = {},
     onSave: () -> Unit = {}, onLoad: () -> Unit = {}, onLooks: () -> Unit = {},
-) = Tab(Page.SETTINGS, views = false) {
+) = Tab(Page.SETTINGS) {
     val ctx = LocalContext.current
     if (updating) update()
-    Head("App colors")
-    Lines {
-        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            val mode = AppColors.mode(ctx)
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                Mode.entries.forEachIndexed { i, m ->
-                    SegmentedButton(m == mode, { AppColors.choose(ctx, m) }, SegmentedButtonDefaults.itemShape(i, Mode.entries.size)) { Text(m.label, maxLines = 1) }
-                }
-            }
-            Text("Only for this app. Its colors come from your wallpaper.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    Frosted {
+        val mode = AppColors.mode(ctx)
+        Segments(Mode.entries, { it.label }, mode, Modifier.padding(8.dp)) { AppColors.choose(ctx, it) }
     }
-    Head("Fitbit numbers")
-    HealthPart(health, onConnect, onAsk)
-    Head("Smart folder")
-    Lines {
-        SettingRow(R.drawable.ic_used, "Most used apps first", if (usage) "On, when you add apps with the plus" else "Off. Needs Usage access, which stays on this phone.", onUsage)
-        if (!usage) SettingRow(R.drawable.ic_settings, "If Android says it's restricted", "Open App info, tap the three dots at the top, then Allow restricted settings.", onInfo)
-    }
-    Head("Music")
+    Head("Access")
+    HealthCards(health, onConnect, onAsk)
     val music = Music.allowed(ctx)
     Lines {
-        SettingRow(R.drawable.ic_music, "Notification access", if (music) "On, to see and control what plays. No notification is read." else "Off. Android asks for it before an app may control your music.", { Music.openAccess(ctx) })
-        if (!music) SettingRow(R.drawable.ic_settings, "If Android says it's restricted", "Open App info, tap the three dots at the top, then Allow restricted settings.", onInfo)
+        HealthRows(health, onConnect, onAsk)
+        SettingRow(R.drawable.ic_used, "Most used apps first", if (usage) "On, when you add apps to a folder with the plus" else "Off, for your folders. Needs Usage access, which stays on this phone.", onUsage)
+        SettingRow(R.drawable.ic_music, "Music control", if (music) "On, to see and control what plays. No notification is read." else "Off. It needs Notification access, which Android asks for before an app may control your music.", { Music.openAccess(ctx) })
+        if (!usage || !music) SettingRow(R.drawable.ic_settings, "If Android says it's restricted", "Open App info, tap the three dots at the top, then Allow restricted settings.", onInfo)
     }
+    if (health.data?.isEmpty == false && health.failure == null && !health.granted.isNullOrEmpty()) Text(
+        "Is Google Health ahead of the widget? It shares about every 15 minutes. To make it share now, pull down on its Today tab, then tap the widget.",
+        Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall,
+    )
     Head("Your settings")
     Lines {
         SettingRow(R.drawable.ic_save, "Back up to a file", "Every widget with its name and settings, a folder's apps too. No health numbers.", onSave)
@@ -89,62 +75,62 @@ fun SettingsTab(
         SettingRow(R.drawable.ic_looks, "Saved looks", "Use, rename or delete them", onLooks)
     }
     Head("About")
-    if (!updating) Column(Modifier.padding(start = 8.dp)) { update() }
+    if (!updating) Frosted { Column(Modifier.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) { update() } }
     Text(
         "Your health numbers stay on this phone. The app goes online only for the clock's weather and city search, from Open-Meteo.com, where it sends only the city, and to look for its own updates on GitHub.com. It reads steps, distance, floors, " +
             "calories, heart rate, its variability, breathing rate and sleep only to show them on the widget. The song that plays stays on this phone too.",
-        Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall,
     )
 }
 
 @Composable
-private fun Head(text: String) = Text(text, Modifier.padding(start = 8.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+private fun Head(text: String) = Text(text, Modifier.padding(start = 8.dp, top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
 
 @Composable
 fun SettingRow(icon: Int, title: String, text: String, onTap: () -> Unit, warn: Boolean = false) = Row(
-    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onTap).heightIn(min = 68.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+    Modifier.fillMaxWidth().lineAbove().clickable(onClick = onTap).heightIn(min = 68.dp).padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+    Box(Modifier.size(44.dp).background(wash(), CircleShape), contentAlignment = Alignment.Center) { Icon(painterResource(icon), null, Modifier.size(22.dp)) }
+    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (warn) Icon(painterResource(R.drawable.ic_warn), "Needs attention", tint = MaterialTheme.colorScheme.error)
-    else Icon(painterResource(R.drawable.ic_go), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    else Go()
 }
 
-/** What needs the person comes first, then how things stand. */
+private const val BACKGROUND = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
+
+/** What needs the person. */
 @Composable
-private fun HealthPart(h: HealthState, onConnect: () -> Unit, onAsk: () -> Unit) {
+private fun HealthCards(h: HealthState, onConnect: () -> Unit, onAsk: () -> Unit) {
+    val granted = h.granted ?: return
+    if (granted.isEmpty() || (Health.permissions - granted - BACKGROUND).isNotEmpty()) HealthCard(granted, onConnect, onAsk)
+    if (granted.isEmpty()) return
+    if (h.data == null || h.data.isEmpty) NoNumbersCard(h.sharing, h.data != null, h.others, h.failure, onConnect)
+    else if (h.gaps.isNotEmpty()) GapsCard(h.gaps)
+}
+
+/** How things stand. */
+@Composable
+private fun HealthRows(h: HealthState, onConnect: () -> Unit, onAsk: () -> Unit) {
     val ctx = LocalContext.current
     val granted = h.granted
-    if (granted == null) return Lines { SettingRow(R.drawable.ic_heart, "Health Connect", "It hasn't answered yet. Tap to open it.", onConnect) }
-    val missing = Health.permissions - granted
-    val background = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
-    if (granted.isEmpty() || (missing - background).isNotEmpty()) HealthCard(granted, onConnect, onAsk)
+    if (granted == null) return SettingRow(R.drawable.ic_heart, "Health Connect", "It hasn't answered yet. Tap to open it.", onConnect)
     if (granted.isEmpty()) return
-    val empty = h.data == null || h.data.isEmpty
-    if (empty) NoNumbersCard(h.sharing, h.data != null, h.others, h.failure, onConnect)
-    else if (h.gaps.isNotEmpty()) GapsCard(h.gaps)
     val steps = h.data?.steps
-    Lines {
-        SettingRow(
-            R.drawable.ic_heart, "Health Connect",
-            when {
-                h.failure != null -> "The last try to read your numbers failed. It said: ${h.failure}"
-                empty -> "This app may read your numbers"
-                steps == null -> "Connected. No steps yet today."
-                else -> "Connected. %,d steps today.".format(steps) + (h.data.asOf?.let { " Newest reading: " + DateFormat.getTimeFormat(ctx).format(Date(it)) + "." } ?: "")
-            },
-            onConnect, warn = h.failure != null,
-        )
-        if (background in missing) SettingRow(R.drawable.ic_undo, "Background access is off", "Numbers wait until you open the app. Tap to allow it.", onAsk, warn = true)
-    }
-    if (!empty && h.failure == null) Text(
-        "Is Google Health ahead of the widget? It shares about every 15 minutes. To make it share now, pull down on its Today tab, then tap the widget.",
-        Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    SettingRow(
+        R.drawable.ic_heart, "Health Connect",
+        when {
+            h.failure != null -> "The last try to read your numbers failed. It said: ${h.failure}"
+            h.data == null || h.data.isEmpty -> "This app may read your numbers"
+            steps == null -> "Connected. No steps yet today."
+            else -> "Connected. %,d steps today.".format(steps) + (h.data.asOf?.let { " Newest reading: " + DateFormat.getTimeFormat(ctx).format(Date(it)) + "." } ?: "")
+        },
+        onConnect, warn = h.failure != null,
     )
+    if (BACKGROUND !in granted) SettingRow(R.drawable.ic_undo, "Background access is off", "Numbers wait until you open the app. Tap to allow it.", onAsk, warn = true)
 }
 
 /** Every look that was saved by name. */
@@ -156,11 +142,7 @@ fun LooksPage(onBack: () -> Unit, say: (String) -> Unit) {
     var deleting by remember { mutableStateOf<String?>(null) }
     var using by remember { mutableStateOf<Triple<String, Style, Kind>?>(null) }
     val kinds = remember { Kind.entries.filter { Widgets.ids(ctx, it).isNotEmpty() } }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp), Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back") }
-            Text("Saved looks", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
-        }
+    SubScreen("Saved looks", onBack) {
         if (looks.isEmpty()) Text("None yet. Edit a widget, open Ready-made looks, and tap Save this look.", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyLarge)
         looks.forEach { (name, style) ->
             Panel {
@@ -197,12 +179,7 @@ fun LooksPage(onBack: () -> Unit, say: (String) -> Unit) {
 @Composable
 fun HealthCard(granted: Set<String>, onConnect: () -> Unit, onAsk: () -> Unit) {
     val missing = Health.permissions - granted
-    Card(
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        ),
-    ) {
+    Frosted {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when {
                 granted.isEmpty() -> {
@@ -239,7 +216,7 @@ fun NoNumbersCard(sharing: Sharing, answered: Boolean, others: List<String>, fai
         else -> "Nothing from Google Health yet today" to
             "It is allowed to write to Health Connect, but nothing has arrived. Pull down on its Today tab, wait a minute, then come back here."
     }
-    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+    Frosted(warn = true) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(words, style = MaterialTheme.typography.bodyMedium)
@@ -263,7 +240,7 @@ fun NoNumbersCard(sharing: Sharing, answered: Boolean, others: List<String>, fai
 fun GapsCard(gaps: List<Pair<String, Boolean>>) {
     val ctx = LocalContext.current
     val (late, off) = gaps.partition { it.second }
-    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+    Frosted {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Some numbers are missing", style = MaterialTheme.typography.titleMedium)
             if (off.isNotEmpty()) Text(

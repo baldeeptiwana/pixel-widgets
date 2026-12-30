@@ -129,7 +129,7 @@ private fun Main(wanted: Page?, onOpened: () -> Unit) {
         trouble = placed.any { it.trouble != null },
     ) {
         when {
-            page == Page.ALL -> AllTab(data?.takeIf { !it.isEmpty }, placed, extras)
+            page == Page.ALL -> AllTab(data?.takeIf { !it.isEmpty }, extras)
             page == Page.HOME -> HomeTab(
                 placed, data, remember(visit) { Waiting.all(ctx) },
                 onChange = { visit++ }, onAll = { page = Page.ALL },

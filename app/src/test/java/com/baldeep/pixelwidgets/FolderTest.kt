@@ -239,7 +239,7 @@ class FolderTest {
     fun editor() {
         val s = Style.folder.copy(apps = install(10).take(8))
         listOf("apps", "look", "saved").forEachIndexed { i, n ->
-            captureRoboImage("build/pictures/editor-folder-$n.png") { AppTheme { Surface { Editor(Kind.FOLDER, s, null, 67.5f, 414f, true, i, {}, {}) } } }
+            captureRoboImage("build/pictures/editor-folder-$n.png") { AppTheme { Scene { Editor(Kind.FOLDER, s, null, 67.5f, 414f, true, i, {}, {}) } } }
         }
     }
 }

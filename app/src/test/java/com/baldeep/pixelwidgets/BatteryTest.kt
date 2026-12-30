@@ -191,8 +191,8 @@ class BatteryTest {
     @Test
     fun pictureEditor() {
         Battery.sample = good
-        captureRoboImage("build/pictures/battery-editor.png") { AppTheme { Surface { Editor(Kind.BATTERY, s, null, 374f, 96f, true, 0, {}, {}) } } }
-        captureRoboImage("build/pictures/battery-editor-look.png") { AppTheme { Surface { Editor(Kind.BATTERY, s, null, 374f, 96f, true, 1, {}, {}) } } }
+        captureRoboImage("build/pictures/battery-editor.png") { AppTheme { Scene { Editor(Kind.BATTERY, s, null, 374f, 96f, true, 0, {}, {}) } } }
+        captureRoboImage("build/pictures/battery-editor-look.png") { AppTheme { Scene { Editor(Kind.BATTERY, s, null, 374f, 96f, true, 1, {}, {}) } } }
         val out = File("build/pictures/battery-sample.png").apply { parentFile!!.mkdirs() }
         out.outputStream().use { BatteryRenderer(ctx, s, good.copy(sky = at(15, 30))).draw(330f, 84f).compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

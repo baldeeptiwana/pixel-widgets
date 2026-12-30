@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -320,8 +319,8 @@ class SpeedTest {
 
     @Test
     fun pictures() {
-        captureRoboImage("build/pictures/speed-options.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(on = true), null, {}, {}) {} } } }
-        captureRoboImage("build/pictures/speed-blocked.png") { AppTheme { Surface { SpeedScreen(SpeedStyle(show = SpeedShow.UP, bits = true, idle = SpeedIdle.DOT, seconds = 5, font = WidgetFont.FREDOKA), SpeedBlock.APP, {}, {}) {} } } }
+        captureRoboImage("build/pictures/speed-options.png") { AppTheme { Scene(calm = true) { SpeedScreen(SpeedStyle(on = true), null, {}, {}) {} } } }
+        captureRoboImage("build/pictures/speed-blocked.png") { AppTheme { Scene(calm = true) { SpeedScreen(SpeedStyle(show = SpeedShow.UP, bits = true, idle = SpeedIdle.DOT, seconds = 5, font = WidgetFont.FREDOKA), SpeedBlock.APP, {}, {}) {} } } }
         captureRoboImage("build/pictures/speed-icons.png") {
             val c = LocalContext.current
             Row(Modifier.background(androidx.compose.ui.graphics.Color(0xFF14303A)).padding(12.dp)) {

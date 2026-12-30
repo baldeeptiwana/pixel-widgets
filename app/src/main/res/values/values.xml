@@ -19,7 +19,11 @@
     <string name="cursor_show">Show cursor</string>
     <string name="folder_empty">Choose apps</string>
     <color name="launcher_bg">#14303A</color>
-    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- What shows for a moment before the app has drawn its scene -->
+    <color name="scene">#EFEACB</color>
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/scene</item>
+    </style>
     <style name="PanelTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

@@ -30,7 +30,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,13 +66,13 @@ class SpeedActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 BarColors()
-                Surface(Modifier.fillMaxSize()) {
+                Scene(calm = true) {
                     val state = rememberSpeed()
                     LifecycleResumeEffect(Unit) {
                         SpeedService.watch(true)
                         onPauseOrDispose { SpeedService.watch(false) }
                     }
-                    SpeedScreen(state.style, state.blocked, onBack = { toFirstScreen() }, onAllow = state.allow, clear = state.clear, onClear = state.offer, onLook = { toStatusBar(this) }, onChange = state.change)
+                    SpeedScreen(state.style, state.blocked, onBack = { toFirstScreen() }, onAllow = state.allow, clear = state.clear, onClear = state.offer, onLook = { toStatusBar(this@SpeedActivity) }, onChange = state.change)
                 }
             }
         }
@@ -135,29 +134,21 @@ fun SpeedScreen(s: SpeedStyle, blocked: SpeedBlock?, onBack: () -> Unit, onAllow
         confirmButton = { TextButton(onClick = { asking = false; onClear() }) { Text("Open settings") } },
         dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
     )
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back") }
-            Text("Network speed", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
-        }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Card(
-                onClick = { onChange(s.copy(on = !s.on)) }, shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-            ) {
+    SubScreen("Network speed", onBack) {
+            Frosted(onClick = { onChange(s.copy(on = !s.on)) }) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Show in the status bar", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Switch(s.on, { onChange(s.copy(on = it)) }, Modifier.semantics { contentDescription = "Show in the status bar" })
                 }
             }
-            if (blocked != null) Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            if (blocked != null) Frosted(warn = true) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(blocked.title, style = MaterialTheme.typography.titleMedium)
                     Text(blocked.words, style = MaterialTheme.typography.bodyMedium)
                     Button(onClick = onAllow) { Text("Open settings") }
                 }
             }
-            else if (s.on) Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            else if (s.on) Frosted {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Look at the top of your screen", style = MaterialTheme.typography.titleMedium)
                     Text("While this page is open the number always shows, even at 0. If you don't see it, find Status bar in Android's notification settings, and make sure Notification icons isn't set to None.", style = MaterialTheme.typography.bodyMedium)
@@ -168,15 +159,15 @@ fun SpeedScreen(s: SpeedStyle, blocked: SpeedBlock?, onBack: () -> Unit, onAllow
                 SpeedPreview(s, Modifier.clip(RoundedCornerShape(28.dp)))
                 Text("An example, not your speed now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Frosted {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Group("Speed to show") { Chips(SpeedShow.entries, { it.label }, { s.show == it }) { onChange(s.copy(show = it)) } }
                     if (s.show == SpeedShow.SMART) Text("Shows whichever is higher, with an arrow: down for download, up for upload.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Group("Font") {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(s.font == null, { onChange(s.copy(font = null)) }, { Text("Automatic", fontFamily = remember { FontFamily(PhoneFont.typeface()) }) })
+                            PickChip(s.font == null, { onChange(s.copy(font = null)) }, { Text("Automatic", fontFamily = remember { FontFamily(PhoneFont.typeface()) }) })
                             WidgetFont.entries.forEach { f ->
-                                FilterChip(s.font == f, { onChange(s.copy(font = f)) }, { Text(f.label, fontFamily = remember(f) { FontFamily(Font(f.fonts[1])) }) })
+                                PickChip(s.font == f, { onChange(s.copy(font = f)) }, { Text(f.label, fontFamily = remember(f) { FontFamily(Font(f.fonts[1])) }) })
                             }
                         }
                     }
@@ -201,7 +192,6 @@ fun SpeedScreen(s: SpeedStyle, blocked: SpeedBlock?, onBack: () -> Unit, onAllow
                 "Pauses while the screen is off. A slower update uses less battery. Swipe down to see both speeds and today's data use, counted from when you turn this on. It only reads the phone's own counters and sends nothing.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
     }
 }
 
@@ -214,7 +204,7 @@ fun speedExtra(): Extra {
 }
 
 fun speedExtra(s: SpeedStyle, blocked: SpeedBlock?, flip: (Boolean) -> Unit, open: () -> Unit) = Extra(
-    "Network speed", blocked?.short ?: "Your internet speed, in the status bar", R.drawable.ic_speed, s.on, flip, open,
+    "Network speed", blocked?.short ?: "Your internet speed, in the status bar", s.on, flip, open,
 ) {
     val ctx = LocalContext.current
     Row(

@@ -6,15 +6,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color as Tint
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -57,18 +60,45 @@ fun BarColors() {
     DisposableEffect(dark) {
         activity.enableEdgeToEdge(
             SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
-            SystemBarStyle.auto(0xE6FFFFFF.toInt(), 0x801B1B1B.toInt()) { dark },
+            SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
         )
+        // The scene goes on under the phone's own buttons
+        activity.window.isNavigationBarContrastEnforced = false
         onDispose {}
     }
 }
 
+/** Cream on olive, as on the scene at dusk. What is chosen and the main buttons are cream. */
+private val duskColors = darkColorScheme(
+    primary = Tint(0xFFF4EED3), onPrimary = Tint(0xFF1D1E10), primaryContainer = Tint(0xFFF4EED3), onPrimaryContainer = Tint(0xFF1D1E10), inversePrimary = Tint(0xFF4A5028),
+    secondary = Tint(0xFFE3DFC6), onSecondary = Tint(0xFF1D1E10), secondaryContainer = Tint(0x2EF7F2DC), onSecondaryContainer = Tint(0xFFF7F2DC),
+    tertiary = Tint(0xFFF2CF63), onTertiary = Tint(0xFF1D1E10), tertiaryContainer = Tint(0xFF5B4B12), onTertiaryContainer = Tint(0xFFFFE9A8),
+    background = Tint(0xFF4D5236), onBackground = Tint(0xFFFFFBEA), surface = Tint(0xFF2A2D1B), onSurface = Tint(0xFFF7F2DC),
+    surfaceVariant = Tint(0xFF4A4D37), onSurfaceVariant = Tint(0xFFE3DFC6), surfaceTint = Tint(0xFFF4EED3), inverseSurface = Tint(0xFFF4EED3), inverseOnSurface = Tint(0xFF1D1E10),
+    error = Tint(0xFFFFB59C), onError = Tint(0xFF4A1505), errorContainer = Tint(0xFF6B2F1D), onErrorContainer = Tint(0xFFFFE3D8),
+    outline = Tint(0xFFA9A78E), outlineVariant = Tint(0x33F7F2DC),
+    surfaceBright = Tint(0xFF4A4D37), surfaceDim = Tint(0xFF1D1E10), surfaceContainerLowest = Tint(0x1CF7F2DC), surfaceContainerLow = Tint(0xFF2A2D1B),
+    surfaceContainer = Tint(0xFF2F321F), surfaceContainerHigh = Tint(0xFF343723), surfaceContainerHighest = Tint(0xFF45483A),
+)
+
+/** The same by day: dark olive on a pale morning. */
+private val morningColors = lightColorScheme(
+    primary = Tint(0xFF343A1C), onPrimary = Tint(0xFFFFFBEA), primaryContainer = Tint(0xFF343A1C), onPrimaryContainer = Tint(0xFFFFFBEA), inversePrimary = Tint(0xFFD8D5A8),
+    secondary = Tint(0xFF55593A), onSecondary = Tint(0xFFFFFFFF), secondaryContainer = Tint(0x24343A1C), onSecondaryContainer = Tint(0xFF1D1E10),
+    tertiary = Tint(0xFF7A5B00), onTertiary = Tint(0xFFFFFFFF), tertiaryContainer = Tint(0xFFFFE08A), onTertiaryContainer = Tint(0xFF251A00),
+    background = Tint(0xFFEFEACB), onBackground = Tint(0xFF1D1E10), surface = Tint(0xFFFBF8E9), onSurface = Tint(0xFF1D1E10),
+    surfaceVariant = Tint(0xFFE4E1C8), onSurfaceVariant = Tint(0xFF44462F), surfaceTint = Tint(0xFF343A1C), inverseSurface = Tint(0xFF2D331B), inverseOnSurface = Tint(0xFFF7F2DC),
+    error = Tint(0xFF9A3412), onError = Tint(0xFFFFFFFF), errorContainer = Tint(0xFFFFDBCD), onErrorContainer = Tint(0xFF3A0B00),
+    outline = Tint(0xFF75775C), outlineVariant = Tint(0x331D1E10),
+    surfaceBright = Tint(0xFFFFFDF3), surfaceDim = Tint(0xFFDCD9C0), surfaceContainerLowest = Tint(0x141D1E10), surfaceContainerLow = Tint(0xFFFBF8E9),
+    surfaceContainer = Tint(0xFFF6F3E1), surfaceContainerHigh = Tint(0xFFF4F1DC), surfaceContainerHighest = Tint(0xFFDFDCC4),
+)
+
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
-    val ctx = LocalContext.current
     val t = Typography()
     MaterialTheme(
-        colorScheme = if (AppColors.dark()) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx),
+        colorScheme = if (AppColors.dark()) duskColors else morningColors,
         typography = Typography(
             headlineLarge = t.headlineLarge.copy(fontFamily = family, fontWeight = FontWeight.Bold),
             titleLarge = t.titleLarge.copy(fontFamily = family, fontWeight = FontWeight.Bold),
@@ -80,6 +110,8 @@ fun AppTheme(content: @Composable () -> Unit) {
             labelLarge = t.labelLarge.copy(fontFamily = family),
             labelMedium = t.labelMedium.copy(fontFamily = family),
         ),
-        content = content,
-    )
+    ) {
+        // Without this, words that lie on neither the scene nor a panel would be black
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
+    }
 }

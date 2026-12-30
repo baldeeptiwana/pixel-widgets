@@ -141,25 +141,26 @@ class TabsTest {
         ui.waitForIdle()
     }
 
-    /** The tab with its three views, each with a tap. */
-    private fun views(page: Page, name: String, tab: @androidx.compose.runtime.Composable () -> Unit) {
-        ui.setContent { AppTheme { AppScreen(page, {}, trouble = true, update = true) { tab() } } }
-        Shown.entries.forEach { v ->
-            ui.onNodeWithContentDescription(v.label).performClick()
-            ui.waitForIdle()
-            assertEquals(v, Shown.of(ctx, page))
-            shoot("tab-$name-${v.name.lowercase()}")
-        }
+    private fun see(v: Shown) {
+        ui.onNodeWithContentDescription("Change the view").performScrollTo().performClick()
+        ui.waitForIdle()
+        ui.onNodeWithText(v.label).performClick()
+        ui.waitForIdle()
     }
 
     private val speed = speedExtra(SpeedStyle(on = true), null, {}, {})
     private val cursor = cursorExtra(CursorStyle(on = true), true, true, {}, {})
 
     @Test
-    fun allWidgets() = screen().let { views(Page.ALL, "all") { AllTab(FitData.sample, it, listOf(speed, cursor)) } }
-
-    @Test
-    fun onHomeScreen() = screen().let { views(Page.HOME, "home") { HomeTab(it, FitData.sample) } }
+    fun onHomeScreen() {
+        val all = screen()
+        ui.setContent { AppTheme { AppScreen(Page.HOME, {}, trouble = true, update = true) { HomeTab(all, FitData.sample) } } }
+        Shown.entries.forEach { v ->
+            see(v)
+            assertEquals(v, Shown.of(ctx))
+            shoot("tab-home-${v.name.lowercase()}")
+        }
+    }
 
     @Test
     @Config(qualifiers = "w411dp-h1300dp-notnight-420dpi")
@@ -199,8 +200,8 @@ class TabsTest {
         val id = widget(Kind.CLOCK, Style.clock)
         var visit by mutableStateOf(0)
         ui.setContent { AppTheme { AppScreen(Page.HOME, {}) { androidx.compose.runtime.key(visit) { HomeTab(Placed.all(ctx), null, onChange = { visit++ }) } } } }
-        ui.onNodeWithText("Big clock").assertExists()
-        ui.onNodeWithContentDescription("List").performClick()
+        ui.onNodeWithContentDescription("Big clock").assertExists()
+        see(Shown.LIST)
         ui.onNodeWithText("Big clock").performTouchInput { longClick() }
         rename("  Family clock ")
         assertEquals("Family clock", Names.of(ctx, Kind.CLOCK, id))
@@ -216,7 +217,7 @@ class TabsTest {
         val clock = widget(Kind.CLOCK, Style.clock)
         assertEquals("Smart folder 2", Names.of(ctx, Kind.FOLDER, two))
         ui.setContent { AppTheme { AppScreen(Page.HOME, {}) { HomeTab(Placed.all(ctx), null) } } }
-        ui.onNodeWithContentDescription("List").performClick()
+        see(Shown.LIST)
         ui.onAllNodesWithContentDescription("More for Smart folder 1").onFirst().performClick()
         ui.onNodeWithText("Copy its look to your other folder").performClick()
         ui.onNodeWithText("Copy").performClick()
@@ -235,7 +236,7 @@ class TabsTest {
         ui.setContent { AppTheme { AppScreen(Page.HOME, {}) { HomeTab(all, null, onFix = { _, f -> fixes += f }) } } }
         ui.onNodeWithText("Fix").performScrollTo().performClick()
         assertEquals(listOf(Fix.ASK_HEALTH), fixes)
-        ui.onNodeWithContentDescription("List").performScrollTo().performClick()
+        see(Shown.LIST)
         ui.onNodeWithText("Big clock").performClick()
         assertEquals(1, shadowOf(ctx).nextStartedActivity.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0))
         // On the picture beside the words
@@ -257,6 +258,53 @@ class TabsTest {
         assertEquals(listOf(listOf(clock), listOf(fit), listOf(slim, work)), inRows(listOf(clock, fit, slim, work)))
         assertEquals(listOf(listOf(slim, work), listOf(slim)), inRows(listOf(slim, work, slim)))
         assertEquals(listOf(listOf(slim), listOf(clock), listOf(work)), inRows(listOf(slim, clock, work)))
+    }
+
+    @Test
+    fun allWidgetsLeadsToTheirPages() {
+        apps(8)
+        ui.setContent { AppTheme { AppScreen(Page.ALL, {}, trouble = true, update = true) { AllTab(null, listOf(speed, cursor)) } } }
+        shoot("tab-all")
+        ui.onNodeWithText("Add", substring = true).assertDoesNotExist()
+        Kind.entries.forEach {
+            ui.onNodeWithText(it.title).performScrollTo().performClick()
+            val next = shadowOf(ctx).nextStartedActivity
+            assertEquals(it.name, next.getStringExtra("kind"))
+            assertEquals(0, next.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
+        }
+    }
+
+    @Test
+    fun aNewWidgetIsAddedFromItsPage() {
+        var added = 0
+        ui.setContent { AppTheme { Scene { Editor(Kind.CLOCK, sky, null, 360f, 92f, false, 0, {}, { added++ }) } } }
+        shoot("editor-new")
+        ui.onNodeWithText("Done").assertDoesNotExist()
+        ui.onNodeWithText("Add to Home screen").performClick()
+        assertEquals(1, added)
+    }
+
+    @Test
+    fun aTapChoosesAWidgetOnTheScene() {
+        val all = screen()
+        ui.setContent { AppTheme { AppScreen(Page.HOME, {}) { HomeTab(all, FitData.sample) } } }
+        ui.onNodeWithText("Edit").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Fitbit today").performClick()
+        ui.waitForIdle()
+        shoot("tab-home-chosen")
+        assertNull(shadowOf(ctx).nextStartedActivity)
+        ui.onNodeWithText("Edit").performClick()
+        assertEquals(2, shadowOf(ctx).nextStartedActivity.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0))
+        ui.onNodeWithContentDescription("Copy the look of Fitbit today").assertDoesNotExist()
+        ui.onNodeWithContentDescription("More for Fitbit today").performClick()
+        ui.onNodeWithText("Restore saved settings").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h917dp-notnight-420dpi")
+    fun allByDay() {
+        ui.setContent { AppTheme { AppScreen(Page.ALL, {}) { AllTab(FitData.sample, listOf(speed, cursor)) } } }
+        shoot("tab-all-day")
     }
 
     @Test
@@ -349,7 +397,7 @@ class TabsTest {
     fun savedLooks() {
         Looks.save(ctx, "Olive", Style.clock.copy(scheme = Scheme.CUSTOM, customColor = 0xFF353004.toInt(), cardOpacity = 100, font = WidgetFont.FREDOKA))
         widget(Kind.CLOCK, Style.clock)
-        ui.setContent { AppTheme { Surface { LooksPage({}, {}) } } }
+        ui.setContent { AppTheme { Scene(calm = true) { LooksPage({}, {}) } } }
         shoot("saved-looks")
         rename("Moss")
         assertEquals(listOf("Moss"), Looks.all(ctx).map { it.first })

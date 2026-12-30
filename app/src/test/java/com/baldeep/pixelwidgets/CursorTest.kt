@@ -12,7 +12,6 @@ import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import androidx.activity.ComponentActivity
-import androidx.compose.material3.Surface
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -574,11 +573,11 @@ class CursorTest {
     @Test
     @Config(qualifiers = "w411dp-h2900dp-night-420dpi")
     fun pictures() {
-        fun screen(name: String, s: CursorStyle, allowed: Boolean) = captureRoboImage("build/pictures/cursor-$name.png") { AppTheme { Surface { CursorScreen(s, allowed, {}, {}, {}, {}) {} } } }
+        fun screen(name: String, s: CursorStyle, allowed: Boolean) = captureRoboImage("build/pictures/cursor-$name.png") { AppTheme { Scene(calm = true) { CursorScreen(s, allowed, {}, {}, {}, {}) {} } } }
         screen("options", CursorStyle(on = true), true)
         screen("looks", CursorStyle(on = true, shape = CursorShape.CLASSIC, size = 160, color = 0xFFFFD84A.toInt(), look = CircleLook.GLOW, circle = 150, circleColor = 0xFF8A4FC0.toInt()), true)
         screen("waiting", CursorStyle(on = true), false)
-        captureRoboImage("build/pictures/cursor-stopped.png") { AppTheme { Surface { CursorScreen(CursorStyle(on = true), false, {}, {}, {}, {}, ran = true) {} } } }
+        captureRoboImage("build/pictures/cursor-stopped.png") { AppTheme { Scene(calm = true) { CursorScreen(CursorStyle(on = true), false, {}, {}, {}, {}, ran = true) {} } } }
         screen("off", CursorStyle(edge = CursorEdge.LEFT, slide = CursorSlide.SWIPE), true)
         val (w, h) = (411 * dp).toInt() to (923 * dp).toInt()
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
