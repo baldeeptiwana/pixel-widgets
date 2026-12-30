@@ -153,7 +153,7 @@ class TabsTest {
     }
 
     private val speed = speedExtra(SpeedStyle(on = true), null, {}, {})
-    private val cursor = cursorExtra(CursorStyle(on = true), true, {}, {})
+    private val cursor = cursorExtra(CursorStyle(on = true), true, true, {}, {})
 
     @Test
     fun allWidgets() = screen().let { views(Page.ALL, "all") { AllTab(FitData.sample, it, listOf(speed, cursor)) } }

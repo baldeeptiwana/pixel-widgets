@@ -258,6 +258,46 @@ class CursorTest {
     }
 
     @Test
+    fun theHandleComesBackAfterEveryUnlocking() {
+        val lock = shadowOf(ctx.getSystemService(android.app.KeyguardManager::class.java))
+        val s = service().get()
+        // The system's screen app tells of the unlocking, and Android lets only an exported receiver hear that
+        val ear = shadowOf(ctx).registeredReceivers.single { it.intentFilter.hasAction(android.content.Intent.ACTION_USER_PRESENT) }
+        assertTrue(ear.flags and android.content.Context.RECEIVER_EXPORTED != 0)
+        lock.setKeyguardLocked(true)
+        ctx.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_SCREEN_ON))
+        later(10)
+        assertNull(one<HandleView>(s))
+        // Nothing tells of the unlocking, or too early
+        lock.setKeyguardLocked(false)
+        later(600)
+        assertTrue(one<HandleView>(s) != null)
+        s.onUnbind(null)
+    }
+
+    @Test
+    fun itSaysSoWhenAndroidTurnsItOff() {
+        val notes = shadowOf(ctx.getSystemService(android.app.NotificationManager::class.java))
+        val on = ComponentName(ctx, CursorService::class.java).flattenToShortString()
+        fun listed(v: String) = android.provider.Settings.Secure.putString(ctx.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, v)
+        assertFalse(CursorService.ran(ctx))
+        listed("a.b/.C:$on")
+        service().get().onUnbind(null)
+        assertEquals(0, notes.size())
+        listed("a.b/.C")
+        service().get().onUnbind(null)
+        assertEquals(1, notes.size())
+        assertTrue(CursorService.ran(ctx))
+        // Back on, there is nothing to say
+        val s = service().get()
+        assertEquals(0, notes.size())
+        // Turned off in the app, it is no surprise
+        CursorStyle.save(ctx, CursorStyle())
+        s.onUnbind(null)
+        assertEquals(0, notes.size())
+    }
+
+    @Test
     fun aTapReachesTheScreenAndTheCursorStays() {
         val s = service().get()
         call(s)
@@ -538,6 +578,7 @@ class CursorTest {
         screen("options", CursorStyle(on = true), true)
         screen("looks", CursorStyle(on = true, shape = CursorShape.CLASSIC, size = 160, color = 0xFFFFD84A.toInt(), look = CircleLook.GLOW, circle = 150, circleColor = 0xFF8A4FC0.toInt()), true)
         screen("waiting", CursorStyle(on = true), false)
+        captureRoboImage("build/pictures/cursor-stopped.png") { AppTheme { Surface { CursorScreen(CursorStyle(on = true), false, {}, {}, {}, {}, ran = true) {} } } }
         screen("off", CursorStyle(edge = CursorEdge.LEFT, slide = CursorSlide.SWIPE), true)
         val (w, h) = (411 * dp).toInt() to (923 * dp).toInt()
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

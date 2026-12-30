@@ -5,7 +5,12 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
 import android.accessibilityservice.GestureDescription.StrokeDescription
 import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -19,6 +24,7 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -68,7 +74,10 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         windows = getSystemService(WindowManager::class.java)
         live = this
         CursorStyle.prefs(this).registerOnSharedPreferenceChangeListener(this)
-        registerReceiver(lock, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }, RECEIVER_NOT_EXPORTED)
+        // Exported, as the unlocking is told by the system's screen app and not by the system itself. Only they can send these three
+        registerReceiver(lock, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }, RECEIVER_EXPORTED)
+        CursorStyle.prefs(this).edit().putBoolean(RAN, true).apply()
+        getSystemService(NotificationManager::class.java).cancel(NOTE)
         match()
     }
 
@@ -78,6 +87,7 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             CursorStyle.prefs(this).unregisterOnSharedPreferenceChangeListener(this)
             unregisterReceiver(lock)
             clear()
+            if (CursorStyle.load(this).on && !listed(this)) tell()
         }
         return super.onUnbind(intent)
     }
@@ -92,7 +102,9 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         clear()
         style = CursorStyle.load(this)
         val awake = getSystemService(android.os.PowerManager::class.java).isInteractive
-        if (!style.on || !awake || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
+        if (!style.on || !awake) return
+        // Android may still call it locked for a moment after the unlocking, so it looks again while the screen is on
+        if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) { clock.postDelayed(::match, AGAIN); return }
         dp = resources.displayMetrics.density
         val all = windows.maximumWindowMetrics
         val (w, h) = screen()
@@ -115,6 +127,18 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                 this.y = (h * style.floatY / 1000f - size / 2f).roundToInt().coerceIn(0, h - size)
             })
         }
+    }
+
+    /** Says that Android has taken the permission away, as the handle would just be gone. */
+    private fun tell() {
+        val m = getSystemService(NotificationManager::class.java)
+        m.createNotificationChannel(NotificationChannel(CHANNEL, "One-handed cursor", NotificationManager.IMPORTANCE_LOW).apply { description = "Tells you when Android has turned the cursor off. It makes no sound." })
+        m.notify(
+            NOTE,
+            Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_cursor).setContentTitle("The one-handed cursor is off")
+                .setContentText("It was turned off in Android's settings. Tap to turn it on again.").setAutoCancel(true)
+                .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, CursorActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build(),
+        )
     }
 
     /** Brings the cursor from anything but the handle. */
@@ -367,7 +391,19 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             stay(spots.last(), after)
         }
 
+        private const val AGAIN = 500L
+        private const val RAN = "ran"
+        private const val CHANNEL = "cursor-off"
+        private const val NOTE = 71
+
         private var live: CursorService? = null
+
+        /** Whether Android's settings have it on, even if it doesn't run. */
+        private fun listed(ctx: Context) = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            .split(':').any { ComponentName.unflattenFromString(it) == ComponentName(ctx, CursorService::class.java) }
+
+        /** Whether it once ran here, so that a missing permission was taken away and is not still to come. */
+        fun ran(ctx: Context) = CursorStyle.prefs(ctx).getBoolean(RAN, false)
 
         /** Whether the person has allowed it in Android's settings. */
         fun allowed(ctx: Context): Boolean = live != null || ctx.getSystemService(AccessibilityManager::class.java)
@@ -386,7 +422,9 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         }
 
         /** Gives the permission back to Android. */
-        fun giveUp() { live?.disableSelf() }
+        fun giveUp() {
+            live?.let { CursorStyle.prefs(it).edit().remove(RAN).apply(); it.disableSelf() }
+        }
     }
 }
 

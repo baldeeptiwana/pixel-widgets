@@ -77,7 +77,7 @@ class CursorActivity : ComponentActivity() {
                 BarColors()
                 Surface(Modifier.fillMaxSize()) {
                     val state = rememberCursor()
-                    CursorScreen(state.style, state.allowed, { toFirstScreen() }, state.open, { openAppInfo(this) }, state.giveUp, ::addTile, { startActivity(Intent(Settings.ACTION_SETTINGS)) }, state.change)
+                    CursorScreen(state.style, state.allowed, { toFirstScreen() }, state.open, { openAppInfo(this) }, state.giveUp, ::addTile, { startActivity(Intent(Settings.ACTION_SETTINGS)) }, CursorService.ran(this), state.change)
                 }
             }
         }
@@ -148,7 +148,7 @@ fun CursorAsk(onNo: () -> Unit, onYes: () -> Unit) = AlertDialog(
 )
 
 @Composable
-fun CursorScreen(s: CursorStyle, allowed: Boolean, onBack: () -> Unit, onAllow: () -> Unit, onInfo: () -> Unit, onGiveUp: () -> Unit, onTile: () -> Unit = {}, onGestures: () -> Unit = {}, onChange: (CursorStyle) -> Unit) {
+fun CursorScreen(s: CursorStyle, allowed: Boolean, onBack: () -> Unit, onAllow: () -> Unit, onInfo: () -> Unit, onGiveUp: () -> Unit, onTile: () -> Unit = {}, onGestures: () -> Unit = {}, ran: Boolean = false, onChange: (CursorStyle) -> Unit) {
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     val works = s.on && allowed
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -167,8 +167,8 @@ fun CursorScreen(s: CursorStyle, allowed: Boolean, onBack: () -> Unit, onAllow: 
             }
             if (s.on && !allowed) Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Android hasn't allowed it yet", style = MaterialTheme.typography.titleMedium)
-                    Text("In Accessibility, choose One-handed cursor and turn it on.", style = MaterialTheme.typography.bodyMedium)
+                    Text(if (ran) "Android has stopped the cursor" else "Android hasn't allowed it yet", style = MaterialTheme.typography.titleMedium)
+                    Text(if (ran) "In Accessibility, choose One-handed cursor and turn it on. If it is on there already, turn it off and on again." else "In Accessibility, choose One-handed cursor and turn it on.", style = MaterialTheme.typography.bodyMedium)
                     Button(onClick = onAllow) { Text("Open settings") }
                     Text(
                         "If Android said the setting is restricted: open App info, tap the three dots at the top, then Allow restricted settings. After that, open Accessibility again.",
@@ -332,11 +332,11 @@ private fun Block(content: @Composable () -> Unit) = Card(shape = RoundedCornerS
 fun cursorExtra(): Extra {
     val ctx = LocalContext.current
     val state = rememberCursor()
-    return cursorExtra(state.style, state.allowed, { if (it && state.style.on) state.open() else state.change(state.style.copy(on = it)) }) { ctx.startActivity(Intent(ctx, CursorActivity::class.java)) }
+    return cursorExtra(state.style, state.allowed, CursorService.ran(ctx), { if (it && state.style.on) state.open() else state.change(state.style.copy(on = it)) }) { ctx.startActivity(Intent(ctx, CursorActivity::class.java)) }
 }
 
-fun cursorExtra(s: CursorStyle, allowed: Boolean, flip: (Boolean) -> Unit, open: () -> Unit) = Extra(
-    "One-handed cursor", if (s.on && !allowed) "Waiting for you to allow it in Android's settings" else "Reach the whole screen with your thumb", R.drawable.ic_cursor, s.on && allowed, flip, open,
+fun cursorExtra(s: CursorStyle, allowed: Boolean, ran: Boolean, flip: (Boolean) -> Unit, open: () -> Unit) = Extra(
+    "One-handed cursor", if (s.on && !allowed && ran) "Android has stopped it. Turn it on again" else if (s.on && !allowed) "Waiting for you to allow it in Android's settings" else "Reach the whole screen with your thumb", R.drawable.ic_cursor, s.on && allowed, flip, open,
 ) { CursorPicture(s.edge) }
 
 /** The top of a phone, with the cursor far from the circle. */
