@@ -127,8 +127,19 @@ class EditActivity : ComponentActivity() {
                         byArrow = arrow
                         if (style == Styles.load(this@EditActivity, kind, id)) go() else leaving = true
                     }
+                    // A new widget: how to place it, then the Home screen's own window. This page waits behind that, in case the answer is no
+                    var telling by rememberSaveable { mutableStateOf(false) }
+                    var asked by rememberSaveable { mutableStateOf<String?>(null) }
+                    fun place() {
+                        telling = false
+                        Styles.save(this@EditActivity, kind, 0, style)
+                        asked = Placing.add(this@EditActivity, kind, style)
+                        if (asked == null) sayHowToAdd(this@EditActivity)
+                    }
+                    LaunchedEffect(asked) { if (asked != null) Placing.placed.collect { if (it == asked) finish() } }
+                    if (telling) PlaceDialog({ telling = false }, { Placing.tellNoMore(this@EditActivity) }) { place() }
                     BackHandler { leave(false) }
-                    if (leaving) LeaveDialog({ leaving = false }, { go() }) { save(); go() }
+                    if (leaving) LeaveDialog({ leaving = false }, { go() }, kind.takeIf { id == 0 }) { save(); go() }
                     val real = Health.saved(this@EditActivity)?.takeIf { !it.isEmpty }
                     Editor(
                         kind, style, real ?: FitData.sample, w, h, placed = id != 0, sample = real == null, title = if (id != 0) Names.of(this@EditActivity, kind, id) else kind.title,
@@ -136,9 +147,7 @@ class EditActivity : ComponentActivity() {
                         onChange = { history.changed(style, it); style = it },
                         onUndo = if (history.isEmpty) null else ({ style = history.undo(style) }),
                         onDone = {
-                            save()
-                            if (id == 0) addToHome(this@EditActivity, kind)
-                            finish()
+                            if (id != 0) { save(); finish() } else if (Placing.tells(this@EditActivity)) telling = true else place()
                         },
                     )
                 }
@@ -172,10 +181,15 @@ fun Activity.toFirstScreen() {
 private fun draft(kind: Kind) = Saver<Style, String>({ it.toJson() }, { Style.fromJson(it, Style.default(kind)) })
 
 @Composable
-fun LeaveDialog(stay: () -> Unit, discard: () -> Unit, save: () -> Unit) = AlertDialog(
+fun LeaveDialog(stay: () -> Unit, discard: () -> Unit, new: Kind? = null, save: () -> Unit) = AlertDialog(
     onDismissRequest = stay,
     title = { Text("Save your changes?") },
-    text = { Text("Your Home screen still has the look from before.") },
+    text = {
+        Text(
+            if (new == null) "Your Home screen still has the look from before."
+            else "This widget isn't on your Home screen yet. Save keeps how it looks for the next one you add" + if (new == Kind.FOLDER) ", but not its apps." else "."
+        )
+    },
     confirmButton = { Button(onClick = save) { Text("Save") } },
     dismissButton = { TextButton(onClick = discard) { Text("Discard") } },
 )
@@ -189,20 +203,20 @@ private val pale = Brush.linearGradient(listOf(Color(0xFFF4EFE6), Color(0xFFDDE7
 fun WidgetPreview(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, ground: Int = 0, power: Power? = null) {
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(listOf(bright, dark, pale)[ground]).padding(horizontal = 12.dp, vertical = 20.dp), contentAlignment = Alignment.Center) {
         // A slim folder is taller than the settings have room for
-        WidgetPicture(kind, style, data, w, h, if (kind == Kind.FOLDER || kind == Kind.BATTERY || kind == Kind.MUSIC) 230f else h, power)
+        WidgetPicture(kind, style, data, w, h, if (kind == Kind.FOLDER || kind == Kind.BATTERY || kind == Kind.MUSIC) 230f else h, power, example = false)
     }
 }
 
 /** The widget straight on the scene. The pale morning gets a darker ground under one without a card, which may be white. */
 @Composable
-fun SceneWidget(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, most: Float, power: Power? = null) {
+fun SceneWidget(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, most: Float, power: Power? = null, example: Boolean = true) {
     val bare = !AppColors.dark() && kind != Kind.MUSIC && style.cardOpacity < 40
-    Box(if (bare) Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xFF6E734A)) else Modifier) { WidgetPicture(kind, style, data, w, h, most, power) }
+    Box(if (bare) Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xFF6E734A)) else Modifier) { WidgetPicture(kind, style, data, w, h, most, power, example) }
 }
 
-/** [power]: a battery to show in place of the phone's own. The widget alone, no taller than [most] and no wider than there is room. */
+/** [power]: a battery to show in place of the phone's own. [example]: an empty folder shows some of the phone's apps. The widget alone, no taller than [most] and no wider than there is room. */
 @Composable
-fun WidgetPicture(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, most: Float, power: Power? = null) {
+fun WidgetPicture(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, most: Float, power: Power? = null, example: Boolean = true) {
     BoxWithConstraints(contentAlignment = Alignment.Center) {
         // Laid out at the widget's true size and then scaled as one picture, so that nothing sits otherwise than on the Home screen
         val k = min(1f, min(maxWidth.value / w, most / h))
@@ -222,7 +236,7 @@ fun WidgetPicture(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, 
                     val views = when (kind) {
                         Kind.CLOCK -> ClockViews.build(box.context, style, w, h)
                         Kind.FIT -> FitViews.build(box.context, style, data, null, w, h)
-                        Kind.FOLDER -> FolderViews.build(box.context, 0, style, w, h, sample = true)
+                        Kind.FOLDER -> FolderViews.build(box.context, 0, style, w, h, sample = example)
                         Kind.BATTERY -> BatteryViews.build(box.context, style, power ?: Battery.read(box.context), w, h)
                         Kind.MUSIC -> MusicViews.build(box.context, style, w, h, sample = true)
                     }
@@ -256,7 +270,7 @@ fun Editor(
     var moment by rememberSaveable { mutableStateOf(Moment.NOW) }
     // A placed music widget can be looked at in other sizes, a new one is added in the size chosen
     var tried by rememberSaveable { mutableStateOf<MusicSize?>(null) }
-    val at = (if (placed) tried else s.musicSize)?.takeIf { kind == Kind.MUSIC }?.let { it.w to it.h } ?: (w to if (tall) 190f else h)
+    val at = s.folderSize.takeIf { kind == Kind.FOLDER && !placed }?.let { it.w to it.h } ?: (if (placed) tried else s.musicSize)?.takeIf { kind == Kind.MUSIC }?.let { it.w to it.h } ?: (w to if (tall) 190f else h)
     val ctx = LocalContext.current
     var fetched by remember { mutableIntStateOf(0) }
     LaunchedEffect(s.scheme, s.weather, s.lat1, s.lon1, s.lat2, s.lon2) {
@@ -274,7 +288,7 @@ fun Editor(
                 val (mw, mh) = at
                 val power = triedPower(ctx, kind, shown, trying, moment)
                 // Straight on the scene, or on another ground, to see how it does there
-                if (ground == 0) SceneWidget(kind, shown, data, mw, mh, if (kind == Kind.FOLDER || kind == Kind.BATTERY || kind == Kind.MUSIC) 230f else mh, power)
+                if (ground == 0) SceneWidget(kind, shown, data, mw, mh, if (kind == Kind.FOLDER || kind == Kind.BATTERY || kind == Kind.MUSIC) 230f else mh, power, example = false)
                 else WidgetPreview(kind, shown, data, mw, mh, ground - 1, power)
             }
             if (kind == Kind.BATTERY) Chips(Trying.entries, { it.label }, { trying == it }) { trying = it }
@@ -302,7 +316,10 @@ fun Editor(
                 }
                 tabs[tab] == "Player" -> MusicPlayer(s, change)
                 tabs[tab] == "Saved" -> Saved(kind, s, change)
-                tabs[tab] == "Apps" -> AppsTab(s, change)
+                tabs[tab] == "Apps" -> {
+                    if (!placed) FolderSizes(s.folderSize) { onChange(s.copy(folderSize = it)) }
+                    AppsTab(s, change)
+                }
                 tabs[tab] == "Battery" -> BatteryTab(s, triedPower(ctx, kind, s, trying, moment), change)
                 tabs[tab] == "Clocks" -> Clocks(s, change)
                 tabs[tab] == "Weather" -> WeatherTab(s, change)
@@ -636,7 +653,7 @@ private fun Saved(kind: Kind, s: Style, set: (Style) -> Unit) {
             if (one.name != null) Text(time, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (one.name != null) TextButton(onClick = { deleting = one }) { Text("Delete") }
-        val style = one.style.copy(apps = s.apps)
+        val style = one.style.copy(apps = s.apps, folderSize = s.folderSize)
         FilledTonalButton(enabled = style != s, onClick = { set(style) }) { Text(if (style == s) "In use" else "Restore") }
     }
     if (own.isNotEmpty()) Panel { Group("Your saved settings") { own.forEach { row(it) } } }

@@ -1,7 +1,6 @@
 package com.baldeep.pixelwidgets
 
 import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -67,12 +66,7 @@ fun openEditor(ctx: Context, kind: Kind, id: Int, saved: Boolean = false) {
     )
 }
 
-fun addToHome(ctx: Context, kind: Kind) {
-    val m = AppWidgetManager.getInstance(ctx)
-    if (!m.isRequestPinAppWidgetSupported || !m.requestPinAppWidget(ComponentName(ctx, Widgets.provider(kind, Styles.load(ctx, kind, 0))), null, null)) sayHowToAdd(ctx)
-}
-
-private fun sayHowToAdd(ctx: Context) = Toast.makeText(ctx, "Touch and hold the Home screen, then tap Widgets", Toast.LENGTH_LONG).show()
+fun sayHowToAdd(ctx: Context) = Toast.makeText(ctx, "Touch and hold the Home screen, then tap Widgets", Toast.LENGTH_LONG).show()
 
 @Composable
 private fun Main(wanted: Page?, onOpened: () -> Unit) {
@@ -84,6 +78,9 @@ private fun Main(wanted: Page?, onOpened: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(Page.ALL) }
     var looks by rememberSaveable { mutableStateOf(false) }
     var backup by remember { mutableStateOf<Backup?>(null) }
+    /** The widget from a backup that is about to be placed. */
+    var returning by rememberSaveable { mutableStateOf<String?>(null) }
+    fun bringBack(key: String) { if (!Waiting.add(ctx, key)) sayHowToAdd(ctx) }
     var askedAt by remember { mutableLongStateOf(0L) }
     fun say(text: String) { scope.launch { bar.currentSnackbarData?.dismiss(); bar.showSnackbar(text) } }
 
@@ -142,7 +139,7 @@ private fun Main(wanted: Page?, onOpened: () -> Unit) {
                         Fix.MUSIC -> Music.openAccess(ctx)
                     }
                 },
-                onAddKept = { key, kept -> if (!Waiting.add(ctx, key, kept.kind)) sayHowToAdd(ctx) },
+                onAddKept = { key, _ -> if (Placing.tells(ctx)) returning = key else bringBack(key) },
                 say = ::say,
             )
             looks -> LooksPage({ looks = false }, ::say)
@@ -169,6 +166,7 @@ private fun Main(wanted: Page?, onOpened: () -> Unit) {
             )
         }
     }
+    returning?.let { key -> PlaceDialog({ returning = null }, { Placing.tellNoMore(ctx) }) { returning = null; bringBack(key) } }
     backup?.let { b ->
         val day = DateUtils.formatDateTime(ctx, b.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)
         Sure(

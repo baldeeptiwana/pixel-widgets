@@ -1,11 +1,6 @@
 package com.baldeep.pixelwidgets
 
-import android.app.PendingIntent
-import android.appwidget.AppWidgetManager
-import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -160,21 +155,9 @@ object Waiting {
         set(ctx, all.filter { it.first != key })
     }
 
-    /** Android asks the person first, and then says which widget came of it. False if this Home screen takes no widgets from apps. */
-    fun add(ctx: Context, key: String, kind: Kind): Boolean {
-        val m = AppWidgetManager.getInstance(ctx)
-        if (!m.isRequestPinAppWidgetSupported) return false
-        val done = PendingIntent.getBroadcast(
-            // Mutable, because Android adds the widget's number to it
-            ctx, 0, Intent(ctx, PinnedReceiver::class.java).setData(Uri.fromParts("waiting", key, null)), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        return m.requestPinAppWidget(ComponentName(ctx, all(ctx).firstOrNull { it.first == key }?.let { Widgets.provider(kind, it.second.style) } ?: Widgets.provider(kind)), null, done)
-    }
-}
-
-class PinnedReceiver : BroadcastReceiver() {
-    override fun onReceive(ctx: Context, intent: Intent) {
-        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
-        Waiting.use(ctx, intent.data?.schemeSpecificPart ?: return, id)
+    /** Android asks the person first, and then tells [PinnedReceiver] which widget came of it. False if this Home screen takes no widgets from apps. */
+    fun add(ctx: Context, key: String): Boolean {
+        val one = all(ctx).firstOrNull { it.first == key }?.second ?: return false
+        return Placing.ask(ctx, one.kind, one.style, Uri.fromParts("waiting", key, null))
     }
 }

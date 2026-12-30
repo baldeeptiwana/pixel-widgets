@@ -88,6 +88,35 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/folder_info" />
         </receiver>
+        <!-- The same widget in other sizes, which only the app adds. Home screens list the first one. -->
+        <receiver android:name=".FolderSlim2Provider" android:exported="true" android:label="@string/folder_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/folder_slim2_info" />
+        </receiver>
+        <receiver android:name=".FolderSlim3Provider" android:exported="true" android:label="@string/folder_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/folder_slim3_info" />
+        </receiver>
+        <receiver android:name=".FolderSquareProvider" android:exported="true" android:label="@string/folder_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/folder_square_info" />
+        </receiver>
+        <receiver android:name=".FolderTallProvider" android:exported="true" android:label="@string/folder_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/folder_tall_info" />
+        </receiver>
+        <receiver android:name=".FolderBigProvider" android:exported="true" android:label="@string/folder_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/folder_big_info" />
+        </receiver>
+        <receiver android:name=".FolderRowProvider" android:exported="true" android:label="@string/folder_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/folder_row_info" />
+        </receiver>
+        <receiver android:name=".FolderWideProvider" android:exported="true" android:label="@string/folder_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/folder_wide_info" />
+        </receiver>
         <receiver android:name=".BatteryProvider" android:exported="true" android:label="@string/battery_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/battery_info" />
@@ -185,7 +214,7 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-        <!-- Told by Android which widget came of "Add", to give it its settings from a backup -->
+        <!-- Told by Android which widget came of "Add to Home screen", to give it its settings -->
         <receiver android:name=".PinnedReceiver" android:exported="false" />
     </application>
 </manifest>

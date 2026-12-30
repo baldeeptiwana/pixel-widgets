@@ -1,6 +1,7 @@
 package com.baldeep.pixelwidgets
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -35,6 +37,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -42,15 +45,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 private val rowHeight = 60.dp
 
@@ -65,7 +69,7 @@ fun AppsTab(s: Style, set: (Style) -> Unit) {
     var adding by remember { mutableStateOf(false) }
     val latest by rememberUpdatedState(s)
     Button(onClick = { adding = true }) { Text(if (s.apps.isEmpty()) "Choose apps" else "Add or remove apps") }
-    if (s.apps.isEmpty()) Text("The preview shows some of your apps until you choose your own.", style = MaterialTheme.typography.bodyMedium)
+    if (s.apps.isEmpty()) Text("This folder is empty. Choose its apps here, or add it to your Home screen and tap the + in it.", style = MaterialTheme.typography.bodyMedium)
     else Panel { Group("In the folder (${s.apps.size})") {
         Text("Drag the handle to change the order.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         var dragged by remember { mutableStateOf<String?>(null) }
@@ -174,4 +178,28 @@ fun FolderIcons(s: Style, set: (Style) -> Unit) {
     Slide("Icon size", s.iconSize, 36..64, { "$it" }) { set(s.copy(iconSize = it)) }
     Toggle("App names", "Needs a folder at least two apps wide", s.appNames) { set(s.copy(appNames = it)) }
     Toggle("Plus button", "Last in the folder. Opens your apps over the Home screen, to drag in or tap.", s.plus) { set(s.copy(plus = it)) }
+}
+
+/** How big a new folder is. It comes first, as the preview is shown in it. */
+@Composable
+fun FolderSizes(now: FolderSize, pick: (FolderSize) -> Unit) = Section("Size", now.label, first = true) {
+    FolderSize.entries.chunked(4).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { size ->
+                val on = size == now
+                val ink = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest)
+                        .clickable { pick(size) }.semantics { selected = on }.padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(Modifier.height(44.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size((size.columns * 11).dp, (size.rows * 11).dp).background(ink, RoundedCornerShape(4.dp)))
+                    }
+                    Text(size.label, style = MaterialTheme.typography.labelLarge, color = ink)
+                }
+            }
+        }
+    }
+    Text("Columns by rows. On the Home screen you can still touch and hold the folder and drag its edges.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

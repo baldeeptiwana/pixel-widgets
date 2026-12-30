@@ -110,7 +110,7 @@ class FolderTest {
         val clock = Styles.load(ctx, Kind.CLOCK, 0)
         val fit = Styles.load(ctx, Kind.FIT, 0)
         Looks.useOnAll(ctx, Kind.FOLDER, from)
-        assertEquals(to.copy(scheme = Scheme.ROSE, iconColors = IconColors.ORIGINAL, iconShape = IconShape.CIRCLE), Styles.load(ctx, Kind.FOLDER, 0))
+        assertEquals(to.forNew().copy(scheme = Scheme.ROSE, iconColors = IconColors.ORIGINAL, iconShape = IconShape.CIRCLE), Styles.load(ctx, Kind.FOLDER, 0))
         assertEquals(clock, Styles.load(ctx, Kind.CLOCK, 0))
         assertEquals(fit, Styles.load(ctx, Kind.FIT, 0))
     }

@@ -49,6 +49,20 @@ data class FolderPlan(val columns: Int, val gap: Float, val top: Float, val bott
     }
 }
 
+/** Sizes to add a folder in. An app can't resize a widget, so each size is a widget of its own to Android. */
+enum class FolderSize(val columns: Int, val rows: Int, val w: Float, val h: Float, val provider: Class<out FolderProvider>) {
+    SLIM2(1, 2, 80f, 203f, FolderSlim2Provider::class.java),
+    SLIM3(1, 3, 80f, 310f, FolderSlim3Provider::class.java),
+    SLIM(1, 4, 80f, 414f, FolderProvider::class.java),
+    SQUARE(2, 2, 180f, 203f, FolderSquareProvider::class.java),
+    TALL(2, 3, 180f, 310f, FolderTallProvider::class.java),
+    BIG(3, 3, 277f, 310f, FolderBigProvider::class.java),
+    ROW(4, 1, 374f, 96f, FolderRowProvider::class.java),
+    WIDE(4, 2, 374f, 203f, FolderWideProvider::class.java);
+
+    val label get() = "$columns by $rows"
+}
+
 object FolderViews {
     /** [sample]: with no app chosen yet, show the first ones on the phone. */
     fun build(ctx: Context, id: Int, s: Style, w: Float, h: Float, sample: Boolean = false): RemoteViews {

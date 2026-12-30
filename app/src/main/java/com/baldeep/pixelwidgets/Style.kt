@@ -154,6 +154,8 @@ data class Style(
     val tapBattery: String = Tap.BATTERY,
     // Music
     /** What size a new widget is added in. Not that of one on the Home screen, which only the person can change. */
+    /** What a new folder is added in. */
+    val folderSize: FolderSize = FolderSize.SLIM,
     val musicSize: MusicSize = MusicSize.SQUARE,
     val musicLayout: MusicLayout = MusicLayout.CORNERS,
     val coverShape: Form = Form.CIRCLE,
@@ -191,8 +193,11 @@ data class Style(
         musicColors = other.musicColors, musicMain = other.musicMain, musicOther = other.musicOther, musicCard = other.musicCard,
     )
 
-    /** These settings, as they are saved or put on another widget: a folder's apps stay with that folder. */
-    fun withoutApps() = copy(apps = emptyList())
+    /** What a new widget starts with. A new folder starts empty. */
+    fun forNew() = copy(apps = emptyList())
+
+    /** These settings, as they are saved or put on another widget: a folder's apps and size stay with that folder. */
+    fun withoutApps() = copy(apps = emptyList(), folderSize = FolderSize.SLIM)
 
     fun toJson(): String = JSONObject().apply {
         put("version", 3)
@@ -216,7 +221,7 @@ data class Style(
         put("tone", tone.name); put("details", details.joinToString(",") { it.name }); put("dayBar", dayBar)
         put("showTime", showTime); put("tapClock", tapClock); put("tapSteps", tapSteps); put("tapRest", tapRest)
         put("apps", JSONArray(apps)); put("iconColors", iconColors.name); put("iconBack", iconBack); put("iconFront", iconFront)
-        put("iconShape", iconShape.name); put("iconSize", iconSize); put("appNames", appNames); put("plus", plus)
+        put("iconShape", iconShape.name); put("iconSize", iconSize); put("appNames", appNames); put("plus", plus); put("folderSize", folderSize.name)
         put("batteryLook", batteryLook.name); put("lowLevel", lowLevel); put("tapBattery", tapBattery)
         put("musicForm", 2); put("musicSize", musicSize.name); put("musicLayout", musicLayout.name); put("coverShape", coverShape.name); put("playShape", playShape.name); put("buttonShape", buttonShape.name)
         put("thumbsUp", thumbsUp); put("thumbsDown", thumbsDown); put("songText", songText); put("songProgress", songProgress)
@@ -307,6 +312,7 @@ data class Style(
                 batteryLook = pick(o.optString("batteryLook"), d.batteryLook),
                 lowLevel = o.optInt("lowLevel", d.lowLevel).coerceIn(0, 50),
                 tapBattery = o.optString("tapBattery", d.tapBattery),
+                folderSize = pick(o.optString("folderSize"), d.folderSize),
                 musicSize = pick(o.optString("musicSize"), d.musicSize),
                 musicLayout = pick(o.optString("musicLayout"), d.musicLayout),
                 // Up to 1.34 the buttons alone still had a cover
@@ -358,14 +364,15 @@ object Styles {
         val d = Style.default(kind)
         val p = prefs(ctx)
         val saved = p.getString(key(kind, id), null)
-        if (saved != null) return Style.fromJson(saved, d)
-        val base = p.getString(key(kind, 0), null)?.let { Style.fromJson(it, d) } ?: d
+        // Up to 1.40, the apps of the last folder were kept for the next one
+        if (saved != null) return Style.fromJson(saved, d).let { if (id == 0) it.forNew() else it }
+        val base = p.getString(key(kind, 0), null)?.let { Style.fromJson(it, d).forNew() } ?: d
         if (id != 0) save(ctx, kind, id, base)
         return base
     }
 
     fun save(ctx: Context, kind: Kind, id: Int, style: Style) =
-        prefs(ctx).edit().putString(key(kind, id), style.toJson()).apply()
+        prefs(ctx).edit().putString(key(kind, id), (if (id == 0) style.forNew() else style).toJson()).apply()
 
     fun forget(ctx: Context, ids: IntArray) =
         prefs(ctx).edit().apply { ids.forEach { remove("w$it") } }.apply()

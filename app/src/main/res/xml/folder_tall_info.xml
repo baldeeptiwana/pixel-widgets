@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="50dp"
+    android:minHeight="50dp"
+    android:minResizeWidth="40dp"
+    android:minResizeHeight="40dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="3"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/folder_root"
+    android:previewLayout="@layout/folder_preview"
+    android:configure="com.baldeep.pixelwidgets.EditActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional|hide_from_picker"
+    android:widgetCategory="home_screen"
+    android:description="@string/folder_desc" />

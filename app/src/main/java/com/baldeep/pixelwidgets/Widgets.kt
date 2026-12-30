@@ -153,10 +153,18 @@ object Widgets {
     }
 
     /** The one that adds a widget with these settings. */
-    fun provider(kind: Kind, s: Style): Class<out BaseProvider> = if (kind == Kind.MUSIC) s.musicSize.provider else provider(kind)
+    fun provider(kind: Kind, s: Style): Class<out BaseProvider> = when (kind) {
+        Kind.MUSIC -> s.musicSize.provider
+        Kind.FOLDER -> s.folderSize.provider
+        else -> provider(kind)
+    }
 
     fun ids(ctx: Context, kind: Kind): IntArray = AppWidgetManager.getInstance(ctx).let { m ->
-        val all = if (kind == Kind.MUSIC) MusicSize.entries.map { it.provider } else listOf(provider(kind))
+        val all = when (kind) {
+            Kind.MUSIC -> MusicSize.entries.map { it.provider }
+            Kind.FOLDER -> FolderSize.entries.map { it.provider }
+            else -> listOf(provider(kind))
+        }
         all.flatMap { m.getAppWidgetIds(ComponentName(ctx, it)).toList() }.toIntArray()
     }
 
@@ -164,7 +172,7 @@ object Widgets {
         when (AppWidgetManager.getInstance(ctx).getAppWidgetInfo(id)?.provider?.className) {
             ClockProvider::class.java.name -> Kind.CLOCK
             FitProvider::class.java.name -> Kind.FIT
-            FolderProvider::class.java.name -> Kind.FOLDER
+            in FolderSize.entries.map { it.provider.name } -> Kind.FOLDER
             BatteryProvider::class.java.name -> Kind.BATTERY
             in MusicSize.entries.map { it.provider.name } -> Kind.MUSIC
             else -> null
@@ -311,10 +319,17 @@ abstract class BaseProvider(private val kind: Kind) : AppWidgetProvider() {
 
 class ClockProvider : BaseProvider(Kind.CLOCK)
 class FitProvider : BaseProvider(Kind.FIT)
-class FolderProvider : BaseProvider(Kind.FOLDER)
+open class FolderProvider : BaseProvider(Kind.FOLDER)
 class BatteryProvider : BaseProvider(Kind.BATTERY)
 
-/** The same widget, added in other sizes. */
+/** The same widgets, added in other sizes. */
+class FolderSlim2Provider : FolderProvider()
+class FolderSlim3Provider : FolderProvider()
+class FolderSquareProvider : FolderProvider()
+class FolderTallProvider : FolderProvider()
+class FolderBigProvider : FolderProvider()
+class FolderRowProvider : FolderProvider()
+class FolderWideProvider : FolderProvider()
 class MusicWideProvider : MusicProvider()
 class MusicStripProvider : MusicProvider()
 class MusicShortProvider : MusicProvider()
