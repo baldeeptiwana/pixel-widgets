@@ -78,7 +78,7 @@ class ColorTest {
     }
 
     @Test
-    fun picksByTouchBarCodeAndBefore() {
+    fun picksByTapPaletteAndCode() {
         RecentColors.add(ctx, 0xFF336699.toInt())
         var got = olive
         rule.setContent { AppTheme { Surface { Box(Modifier.width(300.dp).padding(16.dp)) { ColorPicker(olive) { got = it } } } } }
@@ -100,8 +100,6 @@ class ColorTest {
         rule.runOnIdle { assertEquals("the bottom is black", AColor.BLACK, got) }
         palette.performTouchInput { down(Offset(width * 0.02f, height / 2f)); up() }
         rule.runOnIdle { assertTrue("from black, a touch still gives a color", hsv().let { it[0] in 179f..181f && it[1] > 0.9f && it[2] > 0.99f }) }
-        rule.onNodeWithText("Before").performClick()
-        rule.runOnIdle { assertEquals("exactly the first color", olive, got) }
         // The cursor in a text field blinks for ever, so from here on the clock moves by hand
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText(colorCode(got)).performClick()

@@ -6,7 +6,6 @@ import android.graphics.Color as AColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -176,11 +175,9 @@ fun ColorPicker(start: Int, modifier: Modifier = Modifier, onColor: (Int) -> Uni
                 Brightness(light, Color.hsv(hue.coerceIn(0f, 360f), sat, 1f), Modifier.fillMaxHeight()) { move(l = it) }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))) {
-                Half("Before", start, Modifier.weight(1f).clickable(onClickLabel = "Go back to this color") { typing = null; take(start) })
-                Half("After", color, Modifier.weight(1f))
-            }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Color(color)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)))
+            Text("Your color", Modifier.weight(1f))
             if (tab == 1 && typing == null) TextButton(onClick = { typing = colorCode(color) }) { Text(colorCode(color)) }
         }
         if (tab == 1) {
@@ -210,14 +207,6 @@ private fun Swatches(colors: List<ReadyColors.Ready>, chosen: Int, take: (Int) -
                 if (one.color == chosen) Text("✓", color = if (AColor.luminance(one.color) < 0.4f) Color.White else Color.Black, fontWeight = FontWeight.Bold)
             }
         }
-    }
-}
-
-@Composable
-private fun Half(label: String, color: Int, modifier: Modifier) {
-    Box(modifier.fillMaxHeight().background(Color(color)), Alignment.Center) {
-        val dark = AColor.luminance(color) < 0.4f
-        Text(label, style = MaterialTheme.typography.labelMedium, color = if (dark) Color.White else Color.Black)
     }
 }
 
