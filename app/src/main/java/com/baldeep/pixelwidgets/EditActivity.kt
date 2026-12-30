@@ -58,6 +58,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -244,6 +245,10 @@ fun Editor(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     val tabs = tabsOf(kind)
+    // While a color is being picked, only the preview takes it. The settings below stay as they are until it is used
+    val trial = remember { Trial() }
+    val shown = trial.style ?: s
+    val change = { new: Style -> if (trial.on) trial.style = new else onChange(new) }
     var ground by rememberSaveable { mutableIntStateOf(0) }
     var tall by rememberSaveable { mutableStateOf(false) }
     var trying by rememberSaveable { mutableStateOf(Trying.NOW) }
@@ -269,7 +274,7 @@ fun Editor(
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             key(fetched) {
                 val (mw, mh) = if (kind == Kind.MUSIC) at else w to if (tall) 190f else h
-                WidgetPreview(kind, s, data, mw, mh, ground, triedPower(ctx, kind, s, trying, moment))
+                WidgetPreview(kind, shown, data, mw, mh, ground, triedPower(ctx, kind, shown, trying, moment))
             }
             if (kind == Kind.BATTERY) Chips(Trying.entries, { it.label }, { trying == it }) { trying = it }
             if (kind == Kind.BATTERY && s.batteryLook == BatteryLook.SUN) Chips(Moment.entries, { it.label }, { moment == it }) { moment = it }
@@ -294,19 +299,19 @@ fun Editor(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            when {
+            CompositionLocalProvider(LocalTrial provides trial) { when {
                 tabs[tab] == "Look" -> {
                     if (kind == Kind.MUSIC) MusicSizes(if (placed) tried else s.musicSize, placed) { if (placed) tried = it else if (it != null) onChange(s.copy(musicSize = it)) }
-                    Look(kind, s, at, onChange)
+                    Look(kind, s, at, change)
                 }
-                tabs[tab] == "Player" -> MusicPlayer(s, onChange)
-                tabs[tab] == "Saved" -> Saved(kind, s, onChange)
-                tabs[tab] == "Apps" -> AppsTab(s, onChange)
-                tabs[tab] == "Battery" -> BatteryTab(s, triedPower(ctx, kind, s, trying, moment), onChange)
-                tabs[tab] == "Clocks" -> Clocks(s, onChange)
-                tabs[tab] == "Weather" -> WeatherTab(s, onChange)
-                else -> Numbers(s, onChange)
-            }
+                tabs[tab] == "Player" -> MusicPlayer(s, change)
+                tabs[tab] == "Saved" -> Saved(kind, s, change)
+                tabs[tab] == "Apps" -> AppsTab(s, change)
+                tabs[tab] == "Battery" -> BatteryTab(s, triedPower(ctx, kind, s, trying, moment), change)
+                tabs[tab] == "Clocks" -> Clocks(s, change)
+                tabs[tab] == "Weather" -> WeatherTab(s, change)
+                else -> Numbers(s, change)
+            } }
         }
     }
 }
@@ -347,7 +352,7 @@ private fun Look(kind: Kind, s: Style, at: Pair<Float, Float>, set: (Style) -> U
                     }
                 }
             }
-            if (custom) ColorDialog(s.customColor, { custom = false }) { set(s.copy(scheme = Scheme.CUSTOM, customColor = it)); custom = false }
+            if (custom) ColorDialog(s.customColor, { custom = false }) { set(s.copy(scheme = Scheme.CUSTOM, customColor = it)) }
         }
         Slide("Card opacity", s.cardOpacity, 0..100, ::percent) { set(s.copy(cardOpacity = it)) }
         Slide("Roundness", s.corner, 0..48, { "$it" }) { set(s.copy(corner = it)) }
@@ -382,7 +387,7 @@ private fun Look(kind: Kind, s: Style, at: Pair<Float, Float>, set: (Style) -> U
                 fixed.forEach { (c, n) -> FilterChip(s.ink == c, { set(s.copy(ink = c)) }, { Text(n) }) }
                 FilterChip(fixed.none { it.first == s.ink }, { custom = true }, { Text("Custom") })
             }
-            if (custom) ColorDialog(if (s.ink == 0) AColor.WHITE else s.ink, { custom = false }) { set(s.copy(ink = it)); custom = false }
+            if (custom) ColorDialog(if (s.ink == 0) AColor.WHITE else s.ink, { custom = false }) { set(s.copy(ink = it)) }
         }
         Toggle("Text shadow", "Easier to read on a busy wallpaper", s.shadow) { set(s.copy(shadow = it)) }
     }
@@ -780,7 +785,7 @@ private fun BlockColors(s: Style, set: (Style) -> Unit) {
         shown.forEach { b -> Swatch(b.label, Color(s.blockColors[b] ?: b.color), b in s.blockColors) { picking = b } }
     }
     if (s.blockColors.isNotEmpty()) TextButton(onClick = { set(s.copy(blockColors = emptyMap())) }) { Text("Back to the first colors") }
-    picking?.let { b -> ColorDialog(s.blockColors[b] ?: b.color, { picking = null }) { set(s.copy(blockColors = s.blockColors + (b to it))); picking = null } }
+    picking?.let { b -> ColorDialog(s.blockColors[b] ?: b.color, { picking = null }) { set(s.copy(blockColors = s.blockColors + (b to it))) } }
 }
 
 /** Chosen by the look, taken from the wallpaper, or picked. */
@@ -797,7 +802,7 @@ fun ColorChoice(title: String, value: Int, auto: String = "Automatic", set: (Int
             })
         }
     }
-    if (custom) ColorDialog(if (value == AUTO || value == FROM_WALLPAPER) 0xFFCFC88A.toInt() else value, { custom = false }) { set(it); custom = false }
+    if (custom) ColorDialog(if (value == AUTO || value == FROM_WALLPAPER) 0xFFCFC88A.toInt() else value, { custom = false }) { set(it) }
 }
 
 @Composable

@@ -3,6 +3,7 @@ package com.baldeep.pixelwidgets
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color as AColor
+import android.view.Gravity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,30 +19,38 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,23 +67,32 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.drop
 
 /** The colors picked last, the newest first, for every widget. */
 object RecentColors {
@@ -115,21 +133,59 @@ object ReadyColors {
     ).mapIndexed { i, c -> Ready("Wallpaper color ${i + 1}", ctx.getColor(c)) }
 }
 
+/** The look with the color that is being picked, for a preview that shows it at once. */
+class Trial {
+    /** Whether a change that comes now is only to be looked at. */
+    var on = false
+    var style by mutableStateOf<Style?>(null)
+}
+
+/** Null where there is no preview in view while a color is picked. */
+val LocalTrial = compositionLocalOf<Trial?> { null }
+
+/**
+ * A panel at the foot of the screen, so that the preview at the top stays in view. With a [Trial], [done] is called for
+ * each color on the way, and that goes to the preview only. After the last call, for the color to keep, it closes itself.
+ */
 @Composable
 fun ColorDialog(start: Int, close: () -> Unit, done: (Int) -> Unit) {
     val ctx = LocalContext.current
+    val trial = LocalTrial.current
+    val set by rememberUpdatedState(done)
     var color by remember { mutableIntStateOf(start) }
-    AlertDialog(
-        onDismissRequest = close,
-        confirmButton = { Button(onClick = { RecentColors.add(ctx, color); done(color) }) { Text("Use color") } },
-        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
-        title = { Text("Pick a color") },
-        text = { ColorPicker(start, Modifier.verticalScroll(rememberScrollState())) { color = it } },
-    )
+    if (trial != null) {
+        LaunchedEffect(trial) {
+            // Drawing the widget takes longer than a finger needs for its next step, so some steps are left out, but never the last
+            snapshotFlow { color }.drop(1).conflate().collect {
+                trial.on = true
+                try { set(it) } finally { trial.on = false }
+                delay(40)
+            }
+        }
+        DisposableEffect(trial) { onDispose { trial.style = null } }
+    }
+    // A touch on the preview must not throw the color away
+    Dialog(close, DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.setGravity(Gravity.BOTTOM); window?.setDimAmount(0f) }
+        Surface(
+            Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.58f).dp).semantics { paneTitle = "Pick a color" },
+            RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 12.dp,
+        ) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                ColorPicker(start, Modifier.weight(1f, fill = false), boxed = trial == null) { color = it }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    TextButton(onClick = close) { Text("Cancel") }
+                    Button(onClick = { RecentColors.add(ctx, color); trial?.style = null; done(color); close() }) { Text("Use color") }
+                }
+            }
+        }
+    }
 }
 
+/** [boxed]: shows the color in a box of its own, where no preview does. */
 @Composable
-fun ColorPicker(start: Int, modifier: Modifier = Modifier, onColor: (Int) -> Unit) {
+fun ColorPicker(start: Int, modifier: Modifier = Modifier, boxed: Boolean = false, onColor: (Int) -> Unit) {
     val first = remember { FloatArray(3).also { AColor.colorToHSV(start, it) } }
     var hue by remember { mutableFloatStateOf(first[0]) }
     var sat by remember { mutableFloatStateOf(first[1]) }
@@ -155,37 +211,37 @@ fun ColorPicker(start: Int, modifier: Modifier = Modifier, onColor: (Int) -> Uni
     }
 
     Column(modifier) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             listOf("Colors", "Palette").forEachIndexed { i, name -> FilterChip(tab == i, { tab = i; typing = null }, { Text(name) }) }
-        }
-        if (tab == 0) {
-            ReadyColors.rows.forEach { Swatches(it, color, ::take) }
-            Text("From your wallpaper", Modifier.padding(top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.labelLarge)
-            Swatches(phone, color, ::take)
-            if (recent.isNotEmpty()) {
-                Text("Recent", Modifier.padding(top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.labelLarge)
-                Swatches(recent, color, ::take)
-            }
-        } else {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(16.dp)) {
-                Palette(hue, sat, Modifier.weight(1f)) { h, s ->
-                    // On a nearly black color every point would give black again
-                    move(h, s, if (light < 0.2f) 1f else light)
-                }
-                Brightness(light, Color.hsv(hue.coerceIn(0f, 360f), sat, 1f), Modifier.fillMaxHeight()) { move(l = it) }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Color(color)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)))
-            Text("Your color", Modifier.weight(1f))
+            Box(Modifier.weight(1f))
             if (tab == 1 && typing == null) TextButton(onClick = { typing = colorCode(color) }) { Text(colorCode(color)) }
+            if (boxed) Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Color(color)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)).semantics { contentDescription = "Your color" })
         }
-        if (tab == 1) {
-            typing?.let { code ->
-                OutlinedTextField(
-                    code, { typing = it.take(7); parseColor(it)?.let { c -> take(c) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
-                    label = { Text("Color code") }, singleLine = true, isError = parseColor(code) == null,
-                )
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (tab == 0) {
+                ReadyColors.rows.forEach { Swatches(it, color, ::take) }
+                Text("From your wallpaper", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge)
+                Swatches(phone, color, ::take)
+                if (recent.isNotEmpty()) {
+                    Text("Recent", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge)
+                    Swatches(recent, color, ::take)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)) {
+                    Palette(hue, sat, Modifier.weight(1f, fill = false).widthIn(max = 290.dp)) { h, s ->
+                        // On a nearly black color every point would give black again
+                        move(h, s, if (light < 0.2f) 1f else light)
+                    }
+                    Brightness(light, Color.hsv(hue.coerceIn(0f, 360f), sat, 1f), Modifier.fillMaxHeight()) { move(l = it) }
+                }
+            }
+            if (tab == 1) {
+                typing?.let { code ->
+                    OutlinedTextField(
+                        code, { typing = it.take(7); parseColor(it)?.let { c -> take(c) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                        label = { Text("Color code") }, singleLine = true, isError = parseColor(code) == null,
+                    )
+                }
             }
         }
     }
@@ -199,9 +255,9 @@ private fun Swatches(colors: List<ReadyColors.Ready>, chosen: Int, take: (Int) -
             val one = colors.getOrNull(n)
             if (one == null) { Box(Modifier.weight(1f)); continue }
             Box(
-                Modifier.weight(1f).aspectRatio(1f).selectable(one.color == chosen, role = Role.RadioButton) { take(one.color) }
+                Modifier.weight(1f).height(35.dp).selectable(one.color == chosen, role = Role.RadioButton) { take(one.color) }
                     .semantics { contentDescription = one.name }
-                    .padding(2.5.dp).clip(CircleShape).background(Color(one.color)).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                    .wrapContentWidth().padding(vertical = 1.5.dp).size(32.dp).clip(CircleShape).background(Color(one.color)).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
                 Alignment.Center,
             ) {
                 if (one.color == chosen) Text("✓", color = if (AColor.luminance(one.color) < 0.4f) Color.White else Color.Black, fontWeight = FontWeight.Bold)

@@ -3,27 +3,40 @@ package com.baldeep.pixelwidgets
 import android.app.Application
 import android.content.ComponentName
 import android.graphics.Color as AColor
+import android.graphics.drawable.BitmapDrawable
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -110,15 +123,44 @@ class ColorTest {
     }
 
     @Test
-    fun pictureColorPicker() {
+    fun theSampleShowsTheColorUntilItIsUsedOrCancelled() {
         listOf(0xFF336699, 0xFFFF6B4A, 0xFFE8744C, 0xFFF6EFCF, 0xFF1E1B0A, 0xFF7CC466).forEach { RecentColors.add(ctx, it.toInt()) }
-        rule.setContent { AppTheme { ColorDialog(olive, {}, {}) } }
-        rule.onNodeWithContentDescription("White").performClick()
-        rule.waitForIdle()
-        rule.onNode(isDialog()).captureRoboImage("build/pictures/color-picker.png")
+        Battery.sample = Power(64, empty = System.currentTimeMillis() + 36_000_000L)
+        var style by mutableStateOf(Style.battery.copy(batteryLook = BatteryLook.BLOCK))
+        val before = style
+        var changes = 0
+        rule.setContent { AppTheme { Surface(Modifier.fillMaxSize()) { Editor(Kind.BATTERY, style, null, 374f, 96f, true, 1, { style = it; changes++ }, {}) } } }
+        fun sample() = rule.runOnIdle { drawn().toList() }
+        val first = sample()
+        fun open() { rule.onNodeWithText("Battery color").performScrollTo().performClick(); rule.onAllNodesWithText("Custom").onFirst().performScrollTo().performClick() }
+        open()
+        rule.onNodeWithContentDescription("Red").performClick()
+        rule.mainClock.advanceTimeBy(200)
+        assertNotEquals("the sample took the color", first, sample())
+        captureScreenRoboImage("build/pictures/color-live.png")
+        assertEquals("only the sample did", before, style)
+        rule.onNodeWithText("Cancel").performClick()
+        assertEquals("the old color is back", first, sample())
+        assertEquals(0, changes)
+
+        rule.onAllNodesWithText("Custom").onFirst().performScrollTo().performClick()
         rule.onNodeWithText("Palette").performClick()
-        rule.onNodeWithTag("palette").performTouchInput { down(Offset(width * 0.7f, height * 0.3f)); up() }
+        rule.onNodeWithTag("palette").performTouchInput { down(center); for (k in 5..9) moveTo(Offset(width * k / 10f, height * 0.4f)); up() }
+        rule.mainClock.advanceTimeBy(200)
+        assertNotEquals(first, sample())
+        captureScreenRoboImage("build/pictures/color-live-palette.png")
+        rule.onNodeWithText("Use color").performClick()
         rule.waitForIdle()
-        rule.onNode(isDialog()).captureRoboImage("build/pictures/color-picker-palette.png")
+        assertEquals("one step to undo", 1, changes)
+        assertEquals(RecentColors.all(ctx).first(), style.accent)
+        rule.onNodeWithText("Use color").assertDoesNotExist()
+        Battery.sample = null
+    }
+
+    /** The pixels of the widget in the preview. */
+    private fun drawn(): IntArray {
+        fun find(v: View): ImageView? = if (v is ImageView && v.drawable is BitmapDrawable) v else (v as? ViewGroup)?.children?.firstNotNullOfOrNull { find(it) }
+        val b = (find(WindowInspector.getGlobalWindowViews().first())!!.drawable as BitmapDrawable).bitmap
+        return IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
     }
 }

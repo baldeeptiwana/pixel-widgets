@@ -205,7 +205,7 @@ fun MusicLookSections(s: Style, at: Pair<Float, Float>, set: (Style) -> Unit) {
             val own = s.musicColors == MusicColors.CUSTOM && ready == null
             Dot("Pick", s.musicMain, s.musicOther, own, rainbow = !own) { picking = true }
         }
-        if (picking) ColorDialog(palette(s).main, { picking = false }) { set(s.withColor(it)); picking = false }
+        if (picking) ColorDialog(palette(s).main, { picking = false }) { set(s.withColor(it)) }
         Text("Artwork matches the cover and changes with every song. Pick opens a color picker, and the other buttons get a shade of your color.", style = MaterialTheme.typography.bodyMedium, color = quiet)
         if (card) Slide("Card opacity", s.cardOpacity, 0..100, { if (it == 0) "Invisible" else "$it%" }) { set(s.copy(cardOpacity = it)) }
         if (card || s.musicLayout == MusicLayout.OVER) Slide("Roundness", s.corner, 0..48, { "$it" }) { set(s.copy(corner = it)) }

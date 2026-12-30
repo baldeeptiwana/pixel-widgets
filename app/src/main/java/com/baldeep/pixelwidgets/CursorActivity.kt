@@ -310,7 +310,7 @@ private fun Tint(title: String, value: Int, set: (Int) -> Unit) {
             })
         }
     }
-    if (custom) ColorDialog(if (own) value else 0xFF7FD6B4.toInt(), { custom = false }) { set(it); custom = false }
+    if (custom) ColorDialog(if (own) value else 0xFF7FD6B4.toInt(), { custom = false }) { set(it) }
 }
 
 @Composable
