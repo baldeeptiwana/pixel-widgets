@@ -154,7 +154,7 @@ private fun tabsOf(kind: Kind) = when (kind) {
     Kind.FIT -> listOf("Look", "Numbers", "Saved")
     Kind.FOLDER -> listOf("Apps", "Look", "Saved")
     Kind.BATTERY -> listOf("Battery", "Look", "Saved")
-    Kind.MUSIC -> listOf("Look", "Buttons", "Player", "Saved")
+    Kind.MUSIC -> listOf("Look", "Player", "Saved")
 }
 
 /** Settings can be opened from a widget, with no first screen under them, so to close them is not enough. */
@@ -293,8 +293,7 @@ fun Editor(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when {
-                tabs[tab] == "Look" -> Look(kind, s, onChange)
-                tabs[tab] == "Buttons" -> MusicButtons(s, onChange)
+                tabs[tab] == "Look" -> Look(kind, s, if (placed) w to h else null, onChange)
                 tabs[tab] == "Player" -> MusicPlayer(s, onChange)
                 tabs[tab] == "Saved" -> Saved(kind, s, onChange)
                 tabs[tab] == "Apps" -> AppsTab(s, onChange)
@@ -314,10 +313,11 @@ private fun colorName(c: Int, auto: String) = if (c == AUTO) auto else if (c == 
 internal fun sum(vararg parts: String?) = parts.filterNotNull().joinToString(" · ")
 
 @Composable
-private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
+private fun Look(kind: Kind, s: Style, at: Pair<Float, Float>?, set: (Style) -> Unit) {
     val blocks = s.fitLayout == FitLayout.BLOCKS
     Section("Ready-made looks", presets(kind).firstOrNull { it.apply(s) == s }?.label ?: "Start from one, or use your own", first = true) {
-        Group("Start from") { Chips(presets(kind), { it.label }, { it.apply(s) == s }) { set(it.apply(s)) } }
+        if (kind == Kind.MUSIC) MusicTiles(s, at, set)
+        else Group("Start from") { Chips(presets(kind), { it.label }, { it.apply(s) == s }) { set(it.apply(s)) } }
         HorizontalDivider()
         SavedLooks(kind, s, set)
     }
@@ -326,7 +326,7 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
     if (kind == Kind.BATTERY && !ownSky) Section("Battery color", colorName(s.accent, "Matches the card")) {
         ColorChoice("Bars, dots, lines and pictures", s.accent, "Match the card") { set(s.copy(accent = it)) }
     }
-    if (kind == Kind.MUSIC) MusicLookSections(s, set)
+    if (kind == Kind.MUSIC) MusicLookSections(s, at, set)
     else Section("Background", sum(s.scheme.label.takeIf { !ownSky }, percent(s.cardOpacity))) {
         if (ownSky) Text("Sun and moon has its own sky colors, so the card color shows only on the other looks.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Group("Card color") {
