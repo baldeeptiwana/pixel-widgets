@@ -19,6 +19,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -55,6 +56,33 @@ fun batteryPalette(ctx: Context, s: Style, low: Boolean = false): BatteryPalette
         // The same hue, deep enough for light text
         else FloatArray(3).also { Color.colorToHSV(pop, it) }.let { Color.HSVToColor(floatArrayOf(it[0], min(1f, it[1] * 1.35f), it[2] * if (low) 0.62f else 0.48f)) },
     )
+}
+
+/**
+ * Where the sun or the moon stands. [part] is how far it has come from its rise to its set, and [height] how high the
+ * sun is: 1 at noon, 0 at sunrise and sunset, -1 in the middle of the night. [lit]: the bright share of tonight's moon.
+ */
+class SkyNow(val day: Boolean, val part: Float, val lit: Float, val waxing: Boolean) {
+    val height = sin(PI * part).toFloat() * if (day) 1 else -1
+}
+
+/** The moon is taken to be up from sunset to sunrise, which it truly is only when it is full. Its shape is the real one. */
+fun skyAt(ctx: Context, city: City, now: Long): SkyNow {
+    fun sun(t: Long): Pair<Long, Long> {
+        val sky = Sky.over(ctx, city, false, t)
+        if (sky.rise != null && sky.set != null) return sky.rise to sky.set
+        // No place is known, or the sun does not rise there
+        val day = Instant.ofEpochMilli(t).atZone(if (city.zone.isEmpty()) ZoneId.systemDefault() else ZoneId.of(city.zone)).toLocalDate()
+        val zone = if (city.zone.isEmpty()) ZoneId.systemDefault() else ZoneId.of(city.zone)
+        return day.atTime(6, 0).atZone(zone).toInstant().toEpochMilli() to day.atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
+    }
+    val whole = 86_400_000L
+    val (rise, set) = sun(now)
+    val day = now in rise until set
+    val (from, to) = if (day) rise to set else if (now < rise) sun(now - whole).second to rise else set to sun(now + whole).first
+    // From the new moon of 6 January 2000, 18:14 UTC
+    val age = ((now - 947_182_440_000L) / 86_400_000.0 / 29.530588853).let { it - floor(it) }
+    return SkyNow(day, ((now - from).toFloat() / (to - from)).coerceIn(0f, 1f), ((1 - cos(2 * PI * age)) / 2).toFloat(), age < 0.5)
 }
 
 /** Draws the battery widget at any size. All sizes are in dp. */
@@ -177,52 +205,94 @@ class BatteryRenderer(private val ctx: Context, private val s: Style, private va
         }, fill)
     }
 
-    private fun ramp(vararg stops: Pair<Int, Long>): Int {
-        val i = stops.indexOfFirst { p.level <= it.first }.coerceAtLeast(1)
-        val (a, b) = stops[i - 1] to stops[i]
-        return mix(a.second.toInt(), b.second.toInt(), (p.level - a.first).toFloat() / (b.first - a.first))
-    }
-
     // --- The looks
 
+    /**
+     * The sky as it is now: the sun goes from the left to the right between sunrise and sunset, and the moon between
+     * sunset and sunrise. The near hill is colored as far as the battery is full.
+     */
     private fun sun(tall: Boolean) {
-        val top = ramp(0 to 0xFF090D24, 15 to 0xFF1D1C4A, 35 to 0xFF5D3B78, 60 to 0xFF2F6F9F, 100 to 0xFF1F7FC4)
-        val foot = ramp(0 to 0xFF1A1A3C, 15 to 0xFF7A3350, 35 to 0xFFF0784A, 60 to 0xFFFFC061, 100 to 0xFF8FCBE6)
-        val color = ramp(0 to 0xFFFF5A36, 30 to 0xFFFF8A3C, 60 to 0xFFFFD04A, 100 to 0xFFFFE267)
+        val sky = skyAt(ctx, s.city1, p.sky ?: p.now)
+        val e = sky.height
+        val top = blend(e, -1f to 0xFF090D24, -0.25f to 0xFF141A44, 0f to 0xFF4B3A78, 0.25f to 0xFF2F6F9F, 0.6f to 0xFF1F7FC4)
+        val foot = blend(e, -1f to 0xFF1A1F42, -0.25f to 0xFF33305F, 0f to 0xFFE8744C, 0.25f to 0xFFF2B98A, 0.6f to 0xFF8FCBE6)
         c.save()
         c.clipPath(shape())
-        val sky = Paint().apply { shader = LinearGradient(0f, 0f, 0f, h, top, foot, Shader.TileMode.CLAMP); alpha = s.cardOpacity * 255 / 100 }
-        c.drawRect(0f, 0f, w, h, sky)
-        if (p.level < 32) for (k in 0 until 22) {
-            fill.color = alpha(Color.WHITE, (32 - p.level) / 32f)
-            c.drawCircle(k * 73f * u % w, k * 37f * u % (h * 0.6f), if (k % 3 > 0) 0.8f else 1.3f, fill)
+        c.drawRect(0f, 0f, w, h, Paint().apply { shader = LinearGradient(0f, 0f, 0f, h, top, foot, Shader.TileMode.CLAMP); alpha = s.cardOpacity * 255 / 100 })
+        if (e < 0.05f) for (k in 0 until 26) {
+            fill.color = alpha(Color.WHITE, ((0.05f - e) * 3).coerceAtMost(0.9f))
+            c.drawCircle(w * ((k * 0.7549f + 0.13f) % 1f), h * 0.7f * ((k * 0.5698f + 0.31f) % 1f), if (k % 3 > 0) 0.8f else 1.3f, fill)
         }
-        val r = (if (tall) 24f else 21f) * u
-        val x = w * if (tall) 0.69f else 0.78f
-        // Under the text, if there is no room beside it
-        val high = if (tall) max(0.45f, (92f * u + r) / h).coerceAtMost(0.75f) else 0.27f
-        val y = h * (high + (0.95f - high) * (1 - part))
-        c.drawCircle(x, y, r * 2.8f, Paint().apply { shader = RadialGradient(x, y, r * 2.8f, alpha(color, 0.72f), alpha(color, 0f), Shader.TileMode.CLAMP) })
-        fill.color = color
-        c.drawCircle(x, y, r, fill)
+        val r = (if (tall) 22f else 18f) * u
+        // On a high widget the hills stay low
+        val land = min(h, w * 0.7f)
+        fun ground(v: Float) = h - land * (1 - v)
+        val low0 = ground(0.86f) + r
+        val high = if (tall) max(92f * u + r, h * 0.42f).coerceAtMost(low0 - r) else r + 9f * u
+        val x = w * (0.07f + 0.86f * sky.part)
+        val y = low0 - (low0 - high) * sin(PI * sky.part).toFloat()
+        val glow = if (sky.day) blend(e, 0f to 0xFFFF7A3C, 0.3f to 0xFFFFD04A, 1f to 0xFFFFE267) else 0xFFF6EFCF.toInt()
+        val far = r * if (sky.day) 2.8f else 2f
+        c.drawCircle(x, y, far, Paint().apply { shader = RadialGradient(x, y, far, alpha(glow, if (sky.day) 0.72f else 0.35f), alpha(glow, 0f), Shader.TileMode.CLAMP) })
+        if (sky.day) {
+            fill.color = glow
+            c.drawCircle(x, y, r, fill)
+        } else phase(x, y, r, max(0.1f, sky.lit), glow, mix(top, Color.WHITE, 0.14f), sky.waxing)
         fun hill(color: Int, a: Float, b: Float, d: Float, e: Float, f: Float, g: Float) {
             fill.color = color
-            // On a high widget the hills stay low
-            fun y(v: Float) = h - min(h, w * 0.7f) * (1 - v)
             c.drawPath(Path().apply {
-                moveTo(0f, y(a)); cubicTo(w * 0.2f, y(b), w * 0.35f, y(d), w * 0.55f, y(e)); cubicTo(w * 0.75f, y(2 * e - d), w * 0.85f, y(f), w, y(g))
+                moveTo(0f, ground(a)); cubicTo(w * 0.2f, ground(b), w * 0.35f, ground(d), w * 0.55f, ground(e)); cubicTo(w * 0.75f, ground(2 * e - d), w * 0.85f, ground(f), w, ground(g))
                 lineTo(w, h); lineTo(0f, h); close()
             }, fill)
         }
-        hill(ramp(0 to 0xFF10162A, 40 to 0xFF4A3350, 100 to 0xFF4F8F5C), 0.86f, 0.70f, 0.92f, 0.82f, 0.66f, 0.80f)
-        hill(ramp(0 to 0xFF080B16, 40 to 0xFF2A2036, 100 to 0xFF2C6540), 0.95f, 0.84f, 1f, 0.92f, 0.88f, 0.93f)
+        hill(blend(e, -0.3f to 0xFF141B33, 0f to 0xFF4A3350, 0.35f to 0xFF3F7550), 0.86f, 0.74f, 0.92f, 0.84f, 0.72f, 0.82f)
+        val lit = if (low) 0xFFFF6B4A.toInt() else blend(e, -0.3f to 0xFF3E8A6C, 0f to 0xFF6FA35A, 0.35f to 0xFF7CC466)
+        fun near(color: Int) = hill(color, 0.93f, 0.85f, 0.97f, 0.91f, 0.87f, 0.91f)
+        near(blend(e, -0.3f to 0xFF0A0F1E, 0f to 0xFF2A2036, 0.35f to 0xFF24523A))
+        c.clipRect(0f, 0f, w * part, h)
+        near(lit)
         c.restore()
         val ink = if (s.ink != 0) s.ink else Color.WHITE
         val pad = 19f * u
-        val room = if (tall) w - 2 * pad else x - r - pad - 8f * u
-        val base = if (tall) 46f * u else h / 2 - 1f * u
-        level(pad, base, 35f * u, ink, room)
-        say(brief, pad, base + 22f * u, 15.5f * u, ink, room, bold = true)
+        if (tall) {
+            level(pad, 46f * u, 35f * u, ink, w - 2 * pad)
+            say(brief, pad, 68f * u, 15.5f * u, ink, w - 2 * pad, bold = true)
+            return
+        }
+        // The words stand on the side that the sun or the moon is not on
+        val right = sky.part < 0.5f
+        val room = (if (right) w - x else x) - r - pad - 5f * u
+        val side = if (right) Side.RIGHT else Side.LEFT
+        val from = if (right) w - pad else pad
+        val base = h / 2 - 3f * u
+        level(from, base, 34f * u, ink, room, side)
+        say(whenWords, from, base + 21f * u, 15.5f * u, ink, room, bold = true, side = side)
+    }
+
+    /** The color at [v] between those at the stops around it. */
+    private fun blend(v: Float, vararg stops: Pair<Float, Long>): Int {
+        val i = stops.indexOfFirst { v <= it.first }.let { if (it < 0) stops.lastIndex else max(1, it) }
+        val (a, b) = stops[i - 1] to stops[i]
+        return mix(a.second.toInt(), b.second.toInt(), ((v - a.first) / (b.first - a.first)).coerceIn(0f, 1f))
+    }
+
+    /** A moon of which the share [lit] is bright, on its right side or on its left. */
+    private fun phase(x: Float, y: Float, r: Float, lit: Float, bright: Int, dark: Int, right: Boolean = true) {
+        c.save()
+        if (!right) c.scale(-1f, 1f, x, y)
+        fill.color = dark
+        c.drawCircle(x, y, r, fill)
+        // The lit half, and on its inner side half an ellipse that adds to it or takes from it
+        val waist = abs(1 - 2 * lit) * r
+        fill.color = bright
+        c.drawPath(Path().apply {
+            arcTo(RectF(x - r, y - r, x + r, y + r), -90f, 180f, true)
+            arcTo(RectF(x - waist, y - r, x + waist, y + r), 90f, if (lit > 0.5f) 180f else -180f, false)
+            close()
+        }, fill)
+        fill.color = 0x1A000000
+        for ((a, b, q) in craters) c.drawCircle(x + a * r, y + b * r, q * r, fill)
+        c.restore()
     }
 
     private fun hoursLeft(tall: Boolean) {
@@ -401,18 +471,10 @@ class BatteryRenderer(private val ctx: Context, private val s: Style, private va
             c.drawCircle(x, y, r * 1.22f, fill)
         }
         val light = s.cardOpacity >= 35 && isLight(cardColor(ctx, s))
-        fill.color = if (light) mix(cardColor(ctx, s), Color.BLACK, 0.3f) else 0xFF34382F.toInt()
-        c.drawCircle(x, y, r, fill)
-        // The lit half, and on its inner side half an ellipse that adds to it or takes from it
-        val waist = abs(1 - 2 * part) * r
-        fill.color = if (low) 0xFFFF9A78.toInt() else if (s.accent != AUTO) pal.pop else if (p.plugged) 0xFFFFF3B8.toInt() else 0xFFF6EFCF.toInt()
-        c.drawPath(Path().apply {
-            arcTo(RectF(x - r, y - r, x + r, y + r), -90f, 180f, true)
-            arcTo(RectF(x - waist, y - r, x + waist, y + r), 90f, if (part > 0.5f) 180f else -180f, false)
-            close()
-        }, fill)
-        fill.color = 0x1A000000
-        for ((a, b, q) in craters) c.drawCircle(x + a * r, y + b * r, q * r, fill)
+        phase(
+            x, y, r, part, if (low) 0xFFFF9A78.toInt() else if (s.accent != AUTO) pal.pop else if (p.plugged) 0xFFFFF3B8.toInt() else 0xFFF6EFCF.toInt(),
+            if (light) mix(cardColor(ctx, s), Color.BLACK, 0.3f) else 0xFF34382F.toInt(),
+        )
         if (tall) {
             level(w / 2, y + r + 27f * u, 19f * u, pal.ink, w - 20f * u, Side.MIDDLE)
             say(brief, w / 2, y + r + 45f * u, (if (slim) 16f else 13f) * u, pal.soft, w - 14f * u, side = Side.MIDDLE)
@@ -451,18 +513,17 @@ class BatteryRenderer(private val ctx: Context, private val s: Style, private va
         val ground = foot - small * 0.75f - 7f * u
         val x1 = w - pad - 5f * u
         fun y(v: Int) = ground - (ground - top) * v / 100f
-        // Time runs evenly from the first level that is shown to the end. What was takes a third of it at most.
+        // Time runs evenly from the last full charge to the end. What is ahead keeps a fifth of it at least.
         val end = p.empty ?: p.full
         val ahead = end?.let { it - p.now } ?: 0L
-        val first = p.past.firstOrNull()?.first ?: p.now
-        val back = min(p.now - first, if (end == null) Long.MAX_VALUE else ahead / 2)
-        val whole = max(1L, back + ahead).toFloat()
-        fun x(t: Long) = x0 + (x1 - x0) * ((t - (p.now - back)) / whole).coerceIn(0f, 1f)
-        val shown = p.past.filter { it.first >= p.now - back } + (p.now to p.level)
-        val before = p.past.lastOrNull { it.first < p.now - back }?.second ?: shown.first().second
-        val was = Path().apply { moveTo(x0, y(before)); shown.forEach { lineTo(x(it.first), y(it.second)) } }
+        val back = max(0L, p.now - (p.past.firstOrNull()?.first ?: p.now))
+        val nowAt = if (end == null) 1f else (back.toFloat() / max(1L, back + ahead)).coerceAtMost(0.8f)
+        fun x(t: Long) = x0 + (x1 - x0) * nowAt * (1 - (p.now - t).toFloat() / max(1L, back))
+        val shown = p.past + (p.now to p.level)
+        val before = shown.first().second
+        val was = Path().apply { moveTo(x0, y(before)); if (back > 0) shown.forEach { lineTo(x(it.first), y(it.second)) } }
         val target = if (p.empty != null) 0 else 100
-        val here = if (end == null && back == 0L) x0 else x(p.now)
+        val here = if (back == 0L) x0 else x(p.now)
         line.pathEffect = null
         line.color = pal.track
         line.strokeWidth = 2f * u
@@ -484,6 +545,11 @@ class BatteryRenderer(private val ctx: Context, private val s: Style, private va
         c.drawCircle(here, y(p.level), 6f * u, fill)
         val said = if (end == null) 0f else say(short, w - pad, foot, small, pal.ink, (w - x0) * 0.8f, bold = true, side = Side.RIGHT)
         val now = pen.width("Now", body, small * s.scale / 100f)
+        // When it was full, or since when the app knows
+        val begin = clock(p.now - back)
+        val wide = pen.width(begin, body, small * s.scale / 100f)
+        val fits = back > 0 && x0 + wide + 8f < min(here - now / 2, w - pad - said)
+        if (fits) say(begin, x0, foot, small, pal.soft, w)
         val nx = max(x0, here - now / 2)
         if (nx + now + 8f < w - pad - said) say("Now", nx, foot, small, pal.soft, w)
     }

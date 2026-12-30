@@ -54,11 +54,12 @@ Your apps in a folder of any size, down to one slim column, that you can scroll 
 
 ### Battery
 
-<img src="docs/battery.png" alt="Six looks of the battery widget: a setting sun, hours left, a filled block, a wavy line, a moon and a falling line" width="480">
+<img src="docs/battery.png" alt="Six looks of the battery widget: a sky with the sun, hours left, a filled block, a wavy line, a moon and a falling line" width="480">
 
 How much battery is left, and when it runs out by your phone's own estimate.
 
-- Nine looks: a sun that sets, a bar for each hour left, a filled block, a wavy line, a moon, a falling line, plain words, a hundred dots and a clock dial
+- Nine looks: a sky where the sun and the moon move with the real time, a bar for each hour left, a filled block, a wavy line, a moon, a falling line, plain words, a hundred dots and a clock dial
+- The falling line starts at your last full charge and goes on to when the battery runs out
 - While it charges, the time it will be full
 - Turns red when the battery is low, at the level you choose
 

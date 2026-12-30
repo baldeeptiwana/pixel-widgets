@@ -3,6 +3,7 @@ package com.baldeep.pixelwidgets
 import android.app.Activity
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AColor
 import android.os.Bundle
@@ -60,7 +61,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -247,6 +247,7 @@ fun Editor(
     var ground by rememberSaveable { mutableIntStateOf(0) }
     var tall by rememberSaveable { mutableStateOf(false) }
     var trying by rememberSaveable { mutableStateOf(Trying.NOW) }
+    var moment by rememberSaveable { mutableStateOf(Moment.NOW) }
     val ctx = LocalContext.current
     var fetched by remember { mutableIntStateOf(0) }
     LaunchedEffect(s.scheme, s.weather, s.lat1, s.lon1, s.lat2, s.lon2) {
@@ -266,9 +267,10 @@ fun Editor(
             key(fetched) {
                 // Before it is placed, a music widget shows in the size that suits its arrangement
                 val (mw, mh) = if (kind == Kind.MUSIC && !placed) s.musicLayout.size else w to if (tall) 190f else h
-                WidgetPreview(kind, s, data, mw, mh, ground, trying.power())
+                WidgetPreview(kind, s, data, mw, mh, ground, tried(ctx, kind, s, trying, moment))
             }
             if (kind == Kind.BATTERY) Chips(Trying.entries, { it.label }, { trying == it }) { trying = it }
+            if (kind == Kind.BATTERY && s.batteryLook == BatteryLook.SUN) Chips(Moment.entries, { it.label }, { moment == it }) { moment = it }
             if (kind == Kind.FIT && sample) SampleNote()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val grounds = listOf("bright", "dark", "pale")
@@ -296,7 +298,7 @@ fun Editor(
                 tabs[tab] == "Player" -> MusicPlayer(s, onChange)
                 tabs[tab] == "Saved" -> Saved(kind, s, onChange)
                 tabs[tab] == "Apps" -> AppsTab(s, onChange)
-                tabs[tab] == "Battery" -> BatteryTab(s, trying.power(), onChange)
+                tabs[tab] == "Battery" -> BatteryTab(s, tried(ctx, kind, s, trying, moment), onChange)
                 tabs[tab] == "Clocks" -> Clocks(s, onChange)
                 tabs[tab] == "Weather" -> WeatherTab(s, onChange)
                 else -> Numbers(s, onChange)
@@ -326,7 +328,7 @@ private fun Look(kind: Kind, s: Style, set: (Style) -> Unit) {
     }
     if (kind == Kind.MUSIC) MusicLookSections(s, set)
     else Section("Background", sum(s.scheme.label.takeIf { !ownSky }, percent(s.cardOpacity))) {
-        if (ownSky) Text("Setting sun has its own sky colors, so the card color shows only on the other looks.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (ownSky) Text("Sun and moon has its own sky colors, so the card color shows only on the other looks.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Group("Card color") {
             val ctx = LocalContext.current
             var custom by remember { mutableStateOf(false) }
@@ -390,10 +392,31 @@ private enum class Trying(val label: String, private val level: Int) {
         val minute = 60_000L
         return when (this) {
             NOW -> null
-            CHARGING -> Power(level, plugged = true, charging = true, full = Battery.round(now, now + 46 * minute), now = now, past = listOf(now - 25 * minute to 34))
-            else -> Power(level, empty = Battery.round(now, now + level * 14 * minute), now = now, past = listOf(now - 120 * minute to min(100, level + 10), now - 50 * minute to min(100, level + 3)))
+            CHARGING -> Power(level, plugged = true, charging = true, full = Battery.round(now, now + 46 * minute), now = now, past = listOf(now - 900 * minute to 100, now - 600 * minute to 81, now - 200 * minute to 45, now - 25 * minute to 34))
+            else -> Power(level, empty = Battery.round(now, now + level * 14 * minute), now = now, past = listOf(now - (100 - level) * 9 * minute to 100, now - (100 - level) * 4 * minute to (100 + level) / 2 + (100 - level) / 8))
         }
     }
+}
+
+/** Times of day to try the sky with. */
+private enum class Moment(val label: String) {
+    NOW("Time: now"), MORNING("Morning"), NOON("Noon"), EVENING("Evening"), NIGHT("Night");
+
+    fun at(ctx: Context, city: City): Long? {
+        val now = System.currentTimeMillis()
+        val sky = Sky.over(ctx, city, false, now)
+        val rise = sky.rise ?: return null
+        val day = (sky.set ?: return null) - rise
+        return when (this) { NOW -> null; MORNING -> rise + day / 10; NOON -> rise + day / 2; EVENING -> rise + day * 93 / 100; NIGHT -> rise + day + 4 * 3_600_000L }
+    }
+}
+
+/** The battery and the sky to show in the preview. Null for the phone's own, now. */
+private fun tried(ctx: Context, kind: Kind, s: Style, level: Trying, moment: Moment): Power? {
+    if (kind != Kind.BATTERY) return null
+    val power = level.power()
+    val sky = (if (s.batteryLook == BatteryLook.SUN) moment.at(ctx, s.city1) else null) ?: return power
+    return (power ?: Battery.read(ctx)).copy(sky = sky)
 }
 
 @Composable
@@ -416,6 +439,13 @@ private fun BatteryTab(s: Style, power: Power?, set: (Style) -> Unit) {
             }
         }
     }
+    if (s.batteryLook == BatteryLook.SUN) Section("Sunrise and sunset", s.name1) {
+        PlaceRow("City", s.name1) { set(s.copy(name1 = it.name, zone1 = it.zone, lat1 = it.lat, lon1 = it.lon)) }
+        Text("The sun crosses the sky from sunrise to sunset there, and the moon from sunset to sunrise, in tonight's shape. The near hill is colored as far as your battery is full.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (s.batteryLook == BatteryLook.LINE) Section("The line", "Since the last full charge") {
+        Text("Android doesn't share earlier battery levels, so the app notes them itself while a battery widget is on your Home screen. Until your next full charge, the line starts where the app began, or where you last took the phone off the charger.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     Section("Low battery", if (s.lowLevel == 0) "No warning color" else "Red at ${s.lowLevel}%") {
         Slide("Turns red at", s.lowLevel, 0..50, { if (it == 0) "Never" else "$it%" }) { set(s.copy(lowLevel = it)) }
     }
@@ -433,7 +463,7 @@ private fun BatteryTab(s: Style, power: Power?, set: (Style) -> Unit) {
 @Composable
 private fun BatteryPicture(s: Style, power: Power?) {
     val ctx = LocalContext.current
-    val picture = remember(s, power?.face()) { BatteryRenderer(ctx, s, power ?: Battery.read(ctx)).draw(280f, 84f).asImageBitmap() }
+    val picture = remember(s, power?.face(s.batteryLook)) { BatteryRenderer(ctx, s, power ?: Battery.read(ctx)).draw(280f, 84f).asImageBitmap() }
     Image(picture, null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
 }
 
@@ -763,32 +793,6 @@ fun ColorChoice(title: String, value: Int, auto: String = "Automatic", set: (Int
         }
     }
     if (custom) ColorDialog(if (value == AUTO || value == FROM_WALLPAPER) 0xFFCFC88A.toInt() else value, { custom = false }) { set(it); custom = false }
-}
-
-@Composable
-fun ColorDialog(start: Int, close: () -> Unit, done: (Int) -> Unit) {
-    val hsv = remember { FloatArray(3).also { AColor.colorToHSV(start, it) } }
-    var hue by remember { mutableFloatStateOf(hsv[0]) }
-    var sat by remember { mutableFloatStateOf(hsv[1]) }
-    var light by remember { mutableFloatStateOf(hsv[2]) }
-    val color = AColor.HSVToColor(floatArrayOf(hue, sat, light))
-    AlertDialog(
-        onDismissRequest = close,
-        confirmButton = { Button(onClick = { done(color) }) { Text("Use color") } },
-        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
-        title = { Text("Pick a color") },
-        text = {
-            Column {
-                Box(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(20.dp)).background(Color(color)))
-                Text("Hue", Modifier.padding(top = 16.dp))
-                Slider(hue, { hue = it }, valueRange = 0f..360f)
-                Text("Strength")
-                Slider(sat, { sat = it })
-                Text("Brightness")
-                Slider(light, { light = it })
-            }
-        },
-    )
 }
 
 @Composable

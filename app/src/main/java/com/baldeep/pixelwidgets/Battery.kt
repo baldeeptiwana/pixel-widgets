@@ -11,7 +11,7 @@ import java.time.LocalDate
 
 /** The ways to show the battery. */
 enum class BatteryLook(val label: String) {
-    SUN("Setting sun"), HOURS("Hours left"), BLOCK("Filled block"), WAVE("Wavy line"), MOON("Moon"),
+    SUN("Sun and moon"), HOURS("Hours left"), BLOCK("Filled block"), WAVE("Wavy line"), MOON("Moon"),
     LINE("Falling line"), WORDS("Plain words"), DOTS("Hundred dots"), DIAL("Clock dial")
 }
 
@@ -26,13 +26,16 @@ data class Power(
     /** When it is full. Null while Android does not know. */
     val full: Long? = null,
     val now: Long = System.currentTimeMillis(),
-    /** Earlier levels and their times since the last turn from charging to draining or back, the oldest first. */
+    /** The levels since the last full charge and their times, the oldest first. */
     val past: List<Pair<Long, Int>> = emptyList(),
+    /** To try the sky of another moment. */
+    val sky: Long? = null,
 ) {
     val isFull get() = plugged && level >= 100
 
-    /** All that a widget shows. When this stays, the widget need not be drawn anew. */
-    fun face(): String = listOf(level, plugged, charging, empty, full, left()?.div(FIVE), LocalDate.now()).joinToString()
+    /** All that a widget with this [look] shows. When this stays, the widget need not be drawn anew. */
+    fun face(look: BatteryLook): String =
+        listOf(level, plugged, charging, empty, full, left()?.div(FIVE), LocalDate.now(), (sky ?: now).takeIf { look == BatteryLook.SUN }?.div(FIVE)).joinToString()
 
     /** What is left, in milliseconds. */
     fun left(): Long? = empty?.let { (it - now).coerceAtLeast(0) }
@@ -68,20 +71,29 @@ object Battery {
         return if (r > now) r else r + step
     }
 
-    /** Android tells no earlier levels, so the app notes each new one itself, for the last day. */
+    /** Android keeps the earlier levels to itself, so the app notes each new one. Returns those since the last full charge. */
     private fun keep(ctx: Context, now: Long, level: Int, plugged: Boolean): List<Pair<Long, Int>> {
         val p = prefs(ctx)
-        val old = if (p.getBoolean("plugged", false) == plugged) parse(p.getString("past", "")!!) else emptyList()
-        val new = add(old, now, level)
-        if (new != old || p.getBoolean("plugged", false) != plugged)
-            p.edit().putString("past", new.joinToString(",") { "${it.first}:${it.second}" }).putBoolean("plugged", plugged).apply()
-        return new
+        val new = add(parse(p.getString("past", "")!!), now, level)
+        // When it was last taken off a charger
+        val off = if (p.getBoolean("plugged", false) && !plugged) now else p.getLong("off", 0)
+        p.edit().putString("past", new.joinToString(",") { "${it.first}:${it.second}" }).putBoolean("plugged", plugged).putLong("off", off).apply()
+        return sinceFull(new, off)
     }
 
     fun add(old: List<Pair<Long, Int>>, now: Long, level: Int): List<Pair<Long, Int>> {
         // A clock that was set back would make the line run backwards
-        val kept = old.filter { it.first in now - 24 * 60 * MINUTE..now }
-        return (if (kept.lastOrNull()?.second == level) kept else kept + (now to level)).takeLast(120)
+        val kept = old.filter { it.first in now - 72 * 60 * MINUTE..now }
+        // While a level stays, its first and its newest time are enough
+        val same = kept.size > 1 && kept.takeLast(2).all { it.second == level }
+        return ((if (same) kept.dropLast(1) else kept) + (now to level)).takeLast(800)
+    }
+
+    /** From the last moment at 100%. Without one, from when it was last taken off a charger, or else all there is. */
+    fun sinceFull(past: List<Pair<Long, Int>>, off: Long): List<Pair<Long, Int>> {
+        val full = past.indexOfLast { it.second >= 100 }
+        if (full >= 0) return past.drop(full)
+        return past.filter { it.first >= off }.ifEmpty { past.takeLast(1) }
     }
 
     private fun parse(t: String) = t.split(",").mapNotNull { one ->
@@ -93,12 +105,12 @@ object Battery {
     fun tick(ctx: Context) {
         val ids = Widgets.ids(ctx, Kind.BATTERY)
         if (ids.isEmpty()) return
-        val face = read(ctx).face()
+        val power = read(ctx)
         val p = prefs(ctx)
-        ids.forEach { if (p.getString("w$it", null) != face) Widgets.update(ctx, Kind.BATTERY, it) }
+        ids.forEach { if (p.getString("w$it", null) != power.face(Styles.load(ctx, Kind.BATTERY, it).batteryLook)) Widgets.update(ctx, Kind.BATTERY, it) }
     }
 
-    fun drawn(ctx: Context, id: Int, power: Power) = prefs(ctx).edit().putString("w$id", power.face()).apply()
+    fun drawn(ctx: Context, id: Int, power: Power, look: BatteryLook) = prefs(ctx).edit().putString("w$id", power.face(look)).apply()
 
     fun forget(ctx: Context, ids: IntArray) = prefs(ctx).edit().apply { ids.forEach { remove("w$it") } }.apply()
 
@@ -118,6 +130,6 @@ object BatteryViews {
     fun update(ctx: Context, id: Int, s: Style, w: Float, h: Float) {
         val power = Battery.read(ctx)
         AppWidgetManager.getInstance(ctx).updateAppWidget(id, build(ctx, s, power, w, h))
-        Battery.drawn(ctx, id, power)
+        Battery.drawn(ctx, id, power, s.batteryLook)
     }
 }
