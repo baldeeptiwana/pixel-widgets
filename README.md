@@ -64,12 +64,12 @@ How much battery is left, and when it runs out by your phone's own estimate.
 
 ### Music
 
-<img src="docs/music.png" alt="Seven looks of the music widget, from a round cover with buttons around it to a slim bar" width="480">
+<img src="docs/music.png" alt="Looks of the music widget, from a round cover with buttons around it to a slim bar" width="480">
 
 The song that plays, with previous, play, next, thumbs up and thumbs down.
 
-- Seven looks to start from, each shown as it will be. Then slide through the button placements, the cover designs and the button shapes, and mix them as you like
-- Colors that match the artwork, from your wallpaper, seven ready ones, or any you pick
+- Fifteen looks to start from, each shown as it will be. Then slide through the button placements, the cover designs and the button shapes, and mix them as you like
+- Colors that match the artwork, from your wallpaper, eight ready ones, or any you pick
 - How far the song is, as a ring, a wavy line or a block that fills up
 - Turn each thumb on or off
 - Made for YouTube Music, and it can follow whichever player is playing

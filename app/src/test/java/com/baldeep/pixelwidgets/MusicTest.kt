@@ -41,7 +41,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h1100dp-420dpi")
+@Config(sdk = [35], qualifiers = "w411dp-h1500dp-420dpi")
 class MusicTest {
     private val ctx get() = ApplicationProvider.getApplicationContext<Context>()
     private val music = Style.music
@@ -100,7 +100,8 @@ class MusicTest {
     /** In a square widget too, each look is one of its own. */
     @Test
     fun looksDifferInASquare() {
-        val plans = musicPresets.indices.map { n -> MusicPlan.of(preset(n), 186f, 186f).let { p -> listOf(p.cover, p.buttons, p.text, p.card, p.block, p.pill) } }
+        assertEquals(musicPresets.size, musicPresets.map { it.apply(music) }.distinct().size)
+        val plans = (0..6).map { n -> MusicPlan.of(preset(n), 186f, 186f).let { p -> listOf(p.cover, p.buttons, p.text, p.card, p.block, p.pill) } }
         assertEquals(plans.size, plans.distinct().size)
         // Nor do two placements come out the same, whatever the cover, or without one
         for (cover in Form.covers) for ((up, down) in listOf(true to true, true to false, false to true)) {
@@ -213,7 +214,7 @@ class MusicTest {
     }
 
     @Test
-    fun looks() = shoot("looks") { musicPresets.indices.forEach { n -> preset(n).let { s -> One(s, s.musicLayout.size.first, s.musicLayout.size.second) } } }
+    fun looks() = shoot("looks") { (0..6).forEach { n -> preset(n).let { s -> One(s, s.musicLayout.size.first, s.musicLayout.size.second) } } }
 
     @Test
     fun bothThumbs() = shoot("thumbs") {
@@ -288,6 +289,11 @@ class MusicTest {
             }
             assertEquals("$l $f $w x $h", inShape, drawn > 128)
         }
+    }
+
+    @Test
+    fun tiles() = captureRoboImage("build/pictures/music-tiles.png") {
+        AppTheme { Surface { Column(Modifier.requiredSize(411.dp, 1500.dp).padding(16.dp)) { MusicTiles(preset(7), 186f to 186f) {} } } }
     }
 
     /** Each placement with one cover, and without any. */
