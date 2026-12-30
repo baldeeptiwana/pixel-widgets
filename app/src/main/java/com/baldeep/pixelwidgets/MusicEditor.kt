@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -89,7 +91,6 @@ fun MusicTiles(s: Style, at: Pair<Float, Float>?, set: (Style) -> Unit) {
                         Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(14.dp)).background(ground).padding(8.dp), contentAlignment = Alignment.Center) { Image(picture, null) }
                         val ink = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                         Text(one.label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge, color = ink)
-                        Text("Best at ${look.musicLayout.cells}", style = MaterialTheme.typography.labelMedium, color = ink.copy(alpha = 0.75f))
                     }
                 }
                 if (row.size == 1) Box(Modifier.weight(1f))
@@ -136,15 +137,15 @@ fun MusicLookSections(s: Style, at: Pair<Float, Float>?, set: (Style) -> Unit) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val draw = rememberDrawer(s.musicApp)
     val coverName = { f: Form -> if (f == Form.NONE) "No cover" else f.label }
-    Section("Customize", sum(s.musicLayout.label, coverName(s.coverShape)), first = true) {
+    Section("Customize", sum(coverName(s.coverShape), s.musicLayout.label), first = true) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Slides("Button placement", MusicLayout.entries, s.musicLayout, { it.label }, Modifier.weight(1f), { set(s.arranged(it)) }) { l ->
-                val look = s.arranged(l)
+            Slides("Cover design", Form.covers, s.coverShape, coverName, Modifier.weight(1f), { set(s.copy(coverShape = it)) }) { f ->
+                Image(remember(f, draw) { draw(s, 186f, 186f).coverAlone(f, 108f).asImageBitmap() }, null)
+            }
+            Slides("Button placement", MusicLayout.entries, s.musicLayout, { it.label }, Modifier.weight(1f), { set(s.copy(musicLayout = it)) }) { l ->
+                val look = s.copy(musicLayout = l)
                 val (w, h) = at ?: l.size
                 Image(remember(look, w, h, draw) { draw(look, w, h).whole().asImageBitmap() }, null)
-            }
-            Slides("Cover design", Form.covers, s.coverShape, coverName, Modifier.weight(1f), { set(s.covered(it)) }) { f ->
-                Image(remember(f, draw) { draw(s, 186f, 186f).coverAlone(f, 108f).asImageBitmap() }, null)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -159,9 +160,10 @@ fun MusicLookSections(s: Style, at: Pair<Float, Float>?, set: (Style) -> Unit) {
         }
         Text("This placement looks best at ${s.musicLayout.cells} on the Home screen, and fits itself to other sizes.", style = MaterialTheme.typography.bodyMedium, color = quiet)
     }
-    val card = s.musicLayout == MusicLayout.CARD || s.musicLayout == MusicLayout.BLOCK
+    val card = s.musicLayout == MusicLayout.CARD || s.musicLayout == MusicLayout.BLOCK || s.musicLayout == MusicLayout.OVER && s.coverShape == Form.NONE
     val ready = MusicReady.entries.firstOrNull { it.on(s) == s }
     Section("Colors", when (s.musicColors) { MusicColors.COVER -> "Match the artwork"; MusicColors.WALLPAPER -> "Wallpaper"; MusicColors.CUSTOM -> ready?.label ?: "My own" }, first = true) {
+        var picking by remember { mutableStateOf(false) }
         fun palette(look: Style) = draw(look, 186f, 186f).pal
         val matched = remember(draw) { palette(s.copy(musicColors = MusicColors.COVER)) }
         val wall = remember(draw) { palette(s.copy(musicColors = MusicColors.WALLPAPER)) }
@@ -169,19 +171,11 @@ fun MusicLookSections(s: Style, at: Pair<Float, Float>?, set: (Style) -> Unit) {
             Dot("Artwork", matched.main, matched.other, s.musicColors == MusicColors.COVER) { set(s.copy(musicColors = MusicColors.COVER)) }
             Dot("Wallpaper", wall.main, wall.other, s.musicColors == MusicColors.WALLPAPER) { set(s.copy(musicColors = MusicColors.WALLPAPER)) }
             MusicReady.entries.forEach { c -> Dot(c.label, c.main, c.other, c == ready) { set(c.on(s)) } }
+            val own = s.musicColors == MusicColors.CUSTOM && ready == null
+            Dot("Pick", s.musicMain, s.musicOther, own, rainbow = !own) { picking = true }
         }
-        Text("Artwork matches the cover and changes with every song.", style = MaterialTheme.typography.bodyMedium, color = quiet)
-        Group("Or change one color yourself") {
-            // The others stay as they show now
-            val now = remember(s, draw) { palette(s) }
-            val own = s.copy(musicColors = MusicColors.CUSTOM, musicMain = now.main, musicOther = now.other, musicCard = now.card)
-            var picking by remember { mutableIntStateOf(0) }
-            val all = listOfNotNull(Triple(1, "Play", now.main), Triple(2, "Buttons", now.other), Triple(3, "Card", now.card).takeIf { card })
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { all.forEach { (n, name, color) -> Swatch(name, Color(color), false) { picking = n } } }
-            all.firstOrNull { it.first == picking }?.let { (n, _, color) ->
-                ColorDialog(color, { picking = 0 }) { set(if (n == 1) own.copy(musicMain = it) else if (n == 2) own.copy(musicOther = it) else own.copy(musicCard = it)); picking = 0 }
-            }
-        }
+        if (picking) ColorDialog(palette(s).main, { picking = false }) { set(s.withColor(it)); picking = false }
+        Text("Artwork matches the cover and changes with every song. Pick opens a color picker, and the other buttons get a shade of your color.", style = MaterialTheme.typography.bodyMedium, color = quiet)
         if (card) Slide("Card opacity", s.cardOpacity, 0..100, { if (it == 0) "Invisible" else "$it%" }) { set(s.copy(cardOpacity = it)) }
         if (card || s.musicLayout == MusicLayout.OVER) Slide("Roundness", s.corner, 0..48, { "$it" }) { set(s.copy(corner = it)) }
     }
@@ -194,13 +188,14 @@ fun MusicLookSections(s: Style, at: Pair<Float, Float>?, set: (Style) -> Unit) {
     }
 }
 
-/** A pair of colors to tap: the play button's, and the other buttons' below it. */
+/** A pair of colors to tap: the play button's, and the other buttons' below it. [rainbow]: any color. */
 @Composable
-private fun Dot(name: String, main: Int, other: Int, on: Boolean, pick: () -> Unit) = Column(
+private fun Dot(name: String, main: Int, other: Int, on: Boolean, rainbow: Boolean = false, pick: () -> Unit) = Column(
     Modifier.width(62.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = pick).semantics { selected = on }.padding(vertical = 2.dp),
     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
 ) {
     Canvas(Modifier.size(48.dp).clip(CircleShape).border(if (on) 4.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)) {
+        if (rainbow) return@Canvas drawRect(Brush.sweepGradient((0..6).map { Color.hsv(it * 60f % 360, 0.75f, 1f) }))
         drawRect(Color(main))
         drawRect(Color(other), topLeft = Offset(0f, size.height * 0.68f))
     }

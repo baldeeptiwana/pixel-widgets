@@ -60,6 +60,13 @@ class MusicEditorTest {
         ui.onNodeWithContentDescription("Next: Button placement").performScrollTo().performClick()
         ui.waitForIdle()
         assertEquals(MusicLayout.OVER, s.musicLayout)
+        // Through all of the placements, the cover stays
+        repeat(5) {
+            ui.onNodeWithContentDescription("Next: Button placement").performClick()
+            ui.waitForIdle()
+            assertEquals(Form.CLOVER, s.coverShape)
+        }
+        assertEquals(MusicLayout.BUTTONS, s.musicLayout)
         ui.onNodeWithText("Purple").performScrollTo().performClick()
         assertEquals(MusicReady.PURPLE.on(s), s)
         // A ready-made look moves the sliders with it, and they don't move it back
@@ -67,6 +74,6 @@ class MusicEditorTest {
         ui.waitForIdle()
         assertEquals(musicPresets[6].apply(s), s)
         assertEquals(Form.NONE, s.coverShape)
-        assertEquals(5, times)
+        assertEquals(10, times)
     }
 }

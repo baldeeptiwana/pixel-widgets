@@ -102,8 +102,22 @@ class MusicTest {
     fun looksDifferInASquare() {
         val plans = musicPresets.indices.map { n -> MusicPlan.of(preset(n), 186f, 186f).let { p -> listOf(p.cover, p.buttons, p.text, p.card, p.block, p.pill) } }
         assertEquals(plans.size, plans.distinct().size)
-        MusicLayout.entries.forEach { l -> music.arranged(MusicLayout.BUTTONS).arranged(l).let { assertEquals(l, it.musicLayout); assertEquals(l == MusicLayout.BUTTONS || l in listOf(MusicLayout.CARD, MusicLayout.LOOSE, MusicLayout.BLOCK), it.coverShape == Form.NONE) } }
-        assertEquals(MusicLayout.BUTTONS, music.covered(Form.NONE).musicLayout)
+        // Nor do two placements come out the same, whatever the cover, or without one
+        for (cover in Form.covers) for ((up, down) in listOf(true to true, true to false, false to true)) {
+            val all = MusicLayout.entries.associateWith { l -> MusicPlan.of(music.copy(musicLayout = l, coverShape = cover, thumbsUp = up, thumbsDown = down), 186f, 186f).let { p -> listOf(p.cover, p.buttons, p.text, p.card, p.block) } }
+            all.keys.forEach { a -> all.keys.forEach { b -> if (a < b) assertFalse("$cover $up $down: $a is $b", all[a] == all[b]) } }
+        }
+    }
+
+    @Test
+    fun aPickedColorCanBeRead() {
+        for (c in listOf(0xFF000000, 0xFFFFFFFF, 0xFF808080, 0xFF0000FF, 0xFFFFFF00, 0xFF3A1010, 0xFFE91E63).map { it.toInt() }) {
+            val s = music.withColor(c)
+            val p = MusicPalette.of(ctx, s, MusicArt.sample)
+            fun far(a: Int, b: Int, least: Double) = assertTrue("%08x: %08x on %08x".format(c, a, b), androidx.core.graphics.ColorUtils.calculateContrast(a or 0xFF000000.toInt(), b) >= least)
+            assertEquals(c, p.main)
+            far(p.onMain, p.main, 4.5); far(p.onOther, p.other, 4.5); far(p.text, p.card, 4.5); far(p.main, p.card, 2.0); far(p.main, p.other, 1.5)
+        }
     }
 
     @Test
@@ -250,15 +264,35 @@ class MusicTest {
             captureRoboImage("build/pictures/editor-music-$tab.png") { AppTheme { Surface { Editor(Kind.MUSIC, s, null, 186f, 186f, true, tab, {}, {}) } } }
         }
         captureRoboImage("build/pictures/editor-music-look.png") {
-            AppTheme { Surface { Column(Modifier.requiredSize(411.dp, 1100.dp).padding(16.dp), Arrangement.spacedBy(12.dp)) { MusicLookSections(MusicReady.PURPLE.on(preset(3)), null) {} } } }
+            AppTheme { Surface { Column(Modifier.requiredSize(411.dp, 1100.dp).padding(16.dp), Arrangement.spacedBy(12.dp)) { MusicLookSections(preset(0).withColor(0xFF1DB6A8.toInt()), null) {} } } }
         }
     }
 
     @Test
     fun square() = shoot("square") {
         musicPresets.indices.forEach { One(preset(it), 186f, 186f) }
-        One(preset(6).copy(thumbsDown = true), 186f, 186f); One(preset(6).copy(thumbsUp = false), 186f, 186f)
-        One(preset(4).copy(coverShape = Form.NONE), 186f, 186f); One(preset(3).copy(coverShape = Form.NONE), 186f, 186f)
-        One(preset(3).copy(coverShape = Form.NONE), 374f, 186f); One(preset(5).copy(coverShape = Form.NONE), 374f, 84f)
+    }
+
+    /** Baldeep's: a placement must not change the cover's shape. On the cover, a flower became a rounded square. */
+    @Test
+    fun theCoverKeepsItsShape() {
+        for (l in MusicLayout.entries) for (f in Form.covers - Form.NONE) for ((w, h) in listOf(186f to 186f, 180f to 202f, 374f to 186f, 374f to 84f)) {
+            val s = music.copy(musicLayout = l, coverShape = f, thumbsUp = false, songProgress = false)
+            val out = MusicRenderer(ctx, s, Song.sample, MusicArt.sample, null, w, h).top()
+            val r = MusicPlan.of(s, w, h).cover!!
+            val k = out.width / w
+            // Just inside the upper right corner of its box only a leaf's near-square corners and a filled one's could have paint
+            val drawn = Color.alpha(out.getPixel(((r.right - r.width() * 0.035f) * k).toInt(), ((r.top + r.height() * 0.035f) * k).toInt()))
+            val inShape = f.path(RectF(r), if (l == MusicLayout.OVER) s.corner.toFloat() else r.width() * 0.26f).let { path ->
+                android.graphics.Region().run { setPath(android.graphics.Path(path).apply { transform(android.graphics.Matrix().apply { setScale(10f, 10f) }) }, android.graphics.Region(0, 0, 9000, 9000)); contains(((r.right - r.width() * 0.035f) * 10).toInt(), ((r.top + r.height() * 0.035f) * 10).toInt()) }
+            }
+            assertEquals("$l $f $w x $h", inShape, drawn > 128)
+        }
+    }
+
+    /** Each placement with one cover, and without any. */
+    @Test
+    fun placements() = shoot("placements") {
+        for (cover in listOf(Form.FLOWER, Form.CLOVER, Form.LEAF)) MusicLayout.entries.forEach { One(preset(0).copy(coverShape = cover, musicLayout = it), 186f, 186f) }
     }
 }

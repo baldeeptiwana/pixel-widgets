@@ -38,7 +38,7 @@ enum class MusicLayout(val label: String, val size: Pair<Float, Float>, val cell
     CARD("Card", 374f to 186f, "4 by 2"),
     LOOSE("Loose pieces", 374f to 186f, "4 by 2"),
     BLOCK("Filled block", 374f to 84f, "4 by 1"),
-    BUTTONS("Just the buttons", 374f to 84f, "4 by 1"),
+    BUTTONS("In a row", 374f to 84f, "4 by 1"),
 }
 
 /** The shape of a cover or a button. */
@@ -93,21 +93,8 @@ val musicPresets: List<Preset> = listOf(
 
 val Style.showsText get() = songText && musicLayout !in listOf(MusicLayout.CORNERS, MusicLayout.BELOW, MusicLayout.BUTTONS)
 
-/** Arrangements that are nothing without a cover, and the shape that suits each. */
-private val needCover = mapOf(MusicLayout.CORNERS to Form.CIRCLE, MusicLayout.OVER to Form.SQUARE, MusicLayout.BELOW to Form.CLOVER)
-
-/** With another arrangement. The buttons alone start without a cover, and what needs a cover gets one. */
-fun Style.arranged(l: MusicLayout) = when {
-    l == musicLayout -> this
-    l == MusicLayout.BUTTONS -> copy(musicLayout = l, coverShape = Form.NONE)
-    coverShape == Form.NONE -> copy(musicLayout = l, coverShape = needCover[l] ?: Form.NONE)
-    else -> copy(musicLayout = l)
-}
-
-fun Style.covered(f: Form) = if (f == Form.NONE && musicLayout in needCover) copy(musicLayout = MusicLayout.BUTTONS, coverShape = f) else copy(coverShape = f)
-
 /** Whether there is a place to show how far the song is: without a cover, there is no ring. */
-val Style.canShowProgress get() = coverShape != Form.NONE || musicLayout == MusicLayout.CARD || musicLayout == MusicLayout.BLOCK
+val Style.canShowProgress get() = coverShape != Form.NONE || musicLayout in listOf(MusicLayout.CARD, MusicLayout.BLOCK, MusicLayout.OVER)
 
 /** Colors to take as they are. The first is the play button's, by which it goes. */
 enum class MusicReady(val label: String, val main: Int, val other: Int, val card: Int) {
@@ -120,6 +107,14 @@ enum class MusicReady(val label: String, val main: Int, val other: Int, val card
     WHITE("White", 0xFFF7F7F7.toInt(), 0xFF2B2B2B.toInt(), 0xFF161616.toInt());
 
     fun on(s: Style) = s.copy(musicColors = MusicColors.CUSTOM, musicMain = main, musicOther = other, musicCard = card)
+}
+
+/** All the colors from one that was picked: it is the play button's, and the rest are shades of it that it stands out from. */
+fun Style.withColor(c: Int): Style {
+    val hsl = FloatArray(3).also { ColorUtils.colorToHSL(c, it) }
+    fun shade(l: Float) = ColorUtils.HSLToColor(floatArrayOf(hsl[0], min(hsl[1], 0.55f), l))
+    val dark = ColorUtils.calculateLuminance(c) < 0.12
+    return copy(musicColors = MusicColors.CUSTOM, musicMain = c, musicOther = shade(if (dark) 0.8f else 0.19f), musicCard = shade(if (dark) 0.92f else 0.1f))
 }
 
 enum class Way { NONE, RING, LINE, FILL }
@@ -185,13 +180,24 @@ class MusicPlan(
             if (tall) layout = MusicLayout.BUTTONS
             else if (slim) layout = when (layout) {
                 MusicLayout.CARD, MusicLayout.BLOCK -> MusicLayout.BLOCK
-                MusicLayout.OVER -> MusicLayout.OVER
+                // Only a rounded square can fill a strip
+                MusicLayout.OVER -> if (s.coverShape == Form.SQUARE) MusicLayout.OVER else MusicLayout.BUTTONS
                 else -> MusicLayout.BUTTONS
-            } else if (!wide && layout == MusicLayout.BUTTONS) layout = MusicLayout.BELOW
-            if (bare && layout in needCover) layout = MusicLayout.BUTTONS
+            }
+            val thumbs = listOfNotNull(Act.DOWN.takeIf { s.thumbsDown }, Act.UP.takeIf { s.thumbsUp })
 
             when (layout) {
-                MusicLayout.CORNERS -> {
+                MusicLayout.CORNERS -> if (bare) {
+                    // As around a cover, but closed up
+                    val half = min((h - 6) / 2, w * 0.4f)
+                    val top = (h - 2 * half - 6) / 2
+                    val (first, second) = when (thumbs.size) {
+                        0 -> listOf(Act.PREVIOUS, Act.NEXT) to listOf(Act.PLAY)
+                        1 -> listOf(Act.PREVIOUS, thumbs[0]) to listOf(Act.PLAY, Act.NEXT)
+                        else -> thumbs to listOf(Act.PREVIOUS, Act.PLAY, Act.NEXT)
+                    }
+                    return MusicPlan(null, row(box(0f, top, w, half), first) + row(box(0f, top + half + 6, w, half), second))
+                } else {
                     val side = min(w, h)
                     val (x, y) = (w - side) / 2 to (h - side) / 2
                     val k = side / 186f
@@ -221,7 +227,8 @@ class MusicPlan(
                         val text = box(18f, 10f, b.values.minOf { it.left } - 26, h - 20).takeIf { s.songText && it.width() > 50 }
                         return MusicPlan(cover, b, text, if (s.songProgress) Way.LINE else Way.NONE, box(18f, h - 13, w - 36, 9f).takeIf { s.songProgress }, over = true)
                     }
-                    val full = s.coverShape == Form.SQUARE
+                    // Without a cover, a card in its place
+                    val full = s.coverShape == Form.SQUARE || bare
                     val cover = if (full) box(0f, 0f, w, h) else min(w, h).let { box((w - it) / 2, (h - it) / 2, it, it) }
                     // The corners of a circle or flower have no cover to lie on
                     val side = if (full) 12f else cover.width() * 0.13f
@@ -235,9 +242,15 @@ class MusicPlan(
                     if (s.thumbsDown) b[Act.DOWN] = box(cover.left + t, cover.top + t, d, d)
                     val words = min(48f, cover.height() * 0.24f)
                     val text = box(cover.left + side + 3, low - high - line - 5 - words, cover.width() - 2 * side - 6, words)
-                    return MusicPlan(cover, b, text.takeIf { s.songText }, if (line > 0) Way.LINE else Way.NONE, box(text.left, low - high - line - 2, text.width(), line).takeIf { line > 0 }, over = true)
+                    return MusicPlan(cover.takeIf { !bare }, b, text.takeIf { s.songText }, if (line > 0) Way.LINE else Way.NONE, box(text.left, low - high - line - 2, text.width(), line).takeIf { line > 0 }, cover.takeIf { bare }, over = !bare)
                 }
-                MusicLayout.BELOW -> {
+                MusicLayout.BELOW -> if (bare) {
+                    // The thumbs above, where the cover would be
+                    val high = min(h * if (thumbs.isEmpty()) 0.8f else 0.56f, w * 0.44f)
+                    val low = if (thumbs.isEmpty()) -6f else min(h * 0.38f, w * 0.32f)
+                    val top = (h - high - low - 6) / 2
+                    return MusicPlan(null, (if (thumbs.isEmpty()) emptyMap() else row(box(0f, top, w, low), thumbs)) + row(box(0f, top + low + 6, w, high), listOf(Act.PREVIOUS, Act.PLAY, Act.NEXT)))
+                } else {
                     val high = min(h * 0.36f, w * 0.36f).coerceAtMost(96f)
                     val side = min(w * 0.96f, h - high * 0.68f)
                     val top = (h - side - high * 0.68f) / 2
@@ -276,7 +289,6 @@ class MusicPlan(
                 MusicLayout.BUTTONS -> {
                     val column = h >= w * 1.35f
                     if (bare) {
-                        val thumbs = listOfNotNull(Act.DOWN.takeIf { s.thumbsDown }, Act.UP.takeIf { s.thumbsUp })
                         if (column && tall || wide || thumbs.isEmpty()) {
                             val most = ((if (column && tall) h else w) / 40).toInt().coerceAtLeast(1)
                             return MusicPlan(null, row(box(0f, 0f, w, h), acts(s, most), column && tall))
@@ -286,6 +298,13 @@ class MusicPlan(
                         val low = min(h * 0.38f, w * 0.32f)
                         val top = (h - high - low - 6) / 2
                         return MusicPlan(null, row(box(0f, top, w, high), listOf(Act.PREVIOUS, Act.PLAY, Act.NEXT)) + row(box(0f, top + high + 6, w, low), thumbs))
+                    }
+                    if (!wide && !slim && !tall) {
+                        // All the buttons in one row, clear of the cover above them
+                        val high = min(h * 0.32f, 84f)
+                        val side = min(w * 0.96f, h - high - 8)
+                        val top = (h - side - high - 8) / 2
+                        return ringed(box((w - side) / 2, top, side, side).grown(-1 - ring), row(box(0f, top + side + 8, w, high), acts(s, (w / 36).toInt()), gap = 5f))
                     }
                     val across = min(w, h)
                     val side = if (column) across - 2 else min(across - 2, w * 0.42f)
@@ -367,7 +386,9 @@ class MusicPalette(val card: Int, val main: Int, val onMain: Int, val other: Int
         private fun on(c: Int, like: Int): Int {
             val full = c or 0xFF000000.toInt()
             if (ColorUtils.calculateContrast(like or 0xFF000000.toInt(), full) >= 4.5) return like
-            return if (ColorUtils.calculateContrast(Color.WHITE, full) > ColorUtils.calculateContrast(Color.BLACK, full)) mix(c, Color.WHITE, 0.88f) else mix(c, Color.BLACK, 0.86f)
+            val (end, part) = if (ColorUtils.calculateContrast(Color.WHITE, full) > ColorUtils.calculateContrast(Color.BLACK, full)) Color.WHITE to 0.88f else Color.BLACK to 0.86f
+            // On a middling color only plain black or white can be read
+            return mix(c, end, part).takeIf { ColorUtils.calculateContrast(it or 0xFF000000.toInt(), full) >= 4.5 } ?: end
         }
 
         private fun own(s: Style): MusicPalette {
@@ -455,7 +476,7 @@ class MusicRenderer(private val ctx: Context, private val s: Style, private val 
 
     private fun coverPath(r: RectF, grow: Float = 0f): Path {
         val g = RectF(r.left - grow, r.top - grow, r.right + grow, r.bottom + grow)
-        val full = plan.over && r.width() >= w - 1
+        val full = plan.over && s.coverShape == Form.SQUARE
         return if (full) Form.SQUARE.path(g, s.corner.toFloat()) else s.coverShape.path(g, r.width() * 0.26f + grow)
     }
 
