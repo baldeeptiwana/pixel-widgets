@@ -69,7 +69,7 @@ fun openEditor(ctx: Context, kind: Kind, id: Int, saved: Boolean = false) {
 
 fun addToHome(ctx: Context, kind: Kind) {
     val m = AppWidgetManager.getInstance(ctx)
-    if (!m.isRequestPinAppWidgetSupported || !m.requestPinAppWidget(ComponentName(ctx, Widgets.provider(kind)), null, null)) sayHowToAdd(ctx)
+    if (!m.isRequestPinAppWidgetSupported || !m.requestPinAppWidget(ComponentName(ctx, Widgets.provider(kind, Styles.load(ctx, kind, 0))), null, null)) sayHowToAdd(ctx)
 }
 
 private fun sayHowToAdd(ctx: Context) = Toast.makeText(ctx, "Touch and hold the Home screen, then tap Widgets", Toast.LENGTH_LONG).show()

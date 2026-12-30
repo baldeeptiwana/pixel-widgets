@@ -152,8 +152,13 @@ object Widgets {
         Kind.MUSIC -> MusicProvider::class.java
     }
 
-    fun ids(ctx: Context, kind: Kind): IntArray =
-        AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, provider(kind)))
+    /** The one that adds a widget with these settings. */
+    fun provider(kind: Kind, s: Style): Class<out BaseProvider> = if (kind == Kind.MUSIC) s.musicSize.provider else provider(kind)
+
+    fun ids(ctx: Context, kind: Kind): IntArray = AppWidgetManager.getInstance(ctx).let { m ->
+        val all = if (kind == Kind.MUSIC) MusicSize.entries.map { it.provider } else listOf(provider(kind))
+        all.flatMap { m.getAppWidgetIds(ComponentName(ctx, it)).toList() }.toIntArray()
+    }
 
     fun kindOf(ctx: Context, id: Int): Kind? =
         when (AppWidgetManager.getInstance(ctx).getAppWidgetInfo(id)?.provider?.className) {
@@ -161,7 +166,7 @@ object Widgets {
             FitProvider::class.java.name -> Kind.FIT
             FolderProvider::class.java.name -> Kind.FOLDER
             BatteryProvider::class.java.name -> Kind.BATTERY
-            MusicProvider::class.java.name -> Kind.MUSIC
+            in MusicSize.entries.map { it.provider.name } -> Kind.MUSIC
             else -> null
         }
 
@@ -309,7 +314,12 @@ class FitProvider : BaseProvider(Kind.FIT)
 class FolderProvider : BaseProvider(Kind.FOLDER)
 class BatteryProvider : BaseProvider(Kind.BATTERY)
 
-class MusicProvider : BaseProvider(Kind.MUSIC) {
+/** The same widget, added in other sizes. */
+class MusicWideProvider : MusicProvider()
+class MusicStripProvider : MusicProvider()
+class MusicShortProvider : MusicProvider()
+
+open class MusicProvider : BaseProvider(Kind.MUSIC) {
     override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) {
         super.onUpdate(ctx, manager, ids)
         MusicService.check(ctx)

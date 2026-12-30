@@ -31,14 +31,22 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Where the cover, the words and the buttons go. [size]: the size, in dp, that suits it best. */
-enum class MusicLayout(val label: String, val size: Pair<Float, Float>, val cells: String) {
-    CORNERS("Around the cover", 186f to 186f, "2 by 2"),
-    OVER("On the cover", 186f to 186f, "2 by 2"),
-    BELOW("Row below", 186f to 186f, "2 by 2"),
-    CARD("Card", 374f to 186f, "4 by 2"),
-    LOOSE("Loose pieces", 374f to 186f, "4 by 2"),
-    BLOCK("Filled block", 374f to 84f, "4 by 1"),
-    BUTTONS("In a row", 374f to 84f, "4 by 1"),
+enum class MusicLayout(val label: String, val size: Pair<Float, Float>) {
+    CORNERS("Around the cover", 186f to 186f),
+    OVER("On the cover", 186f to 186f),
+    BELOW("Row below", 186f to 186f),
+    CARD("Card", 374f to 186f),
+    LOOSE("Loose pieces", 374f to 186f),
+    BLOCK("Filled block", 374f to 84f),
+    BUTTONS("In a row", 374f to 84f),
+}
+
+/** Sizes to add the widget in. An app can't resize one that is on the Home screen, so each size is a widget of its own to Android. */
+enum class MusicSize(val label: String, val w: Float, val h: Float, val provider: Class<out MusicProvider>) {
+    SQUARE("2 by 2", 186f, 186f, MusicProvider::class.java),
+    WIDE("4 by 2", 374f, 186f, MusicWideProvider::class.java),
+    STRIP("4 by 1", 374f, 84f, MusicStripProvider::class.java),
+    SHORT("2 by 1", 186f, 84f, MusicShortProvider::class.java),
 }
 
 /** The shape of a cover or a button. */
@@ -104,6 +112,19 @@ val Style.showsText get() = songText && musicLayout !in listOf(MusicLayout.CORNE
 
 /** Whether there is a place to show how far the song is: without a cover, there is no ring. */
 val Style.canShowProgress get() = coverShape != Form.NONE || musicLayout in listOf(MusicLayout.CARD, MusicLayout.BLOCK, MusicLayout.OVER)
+
+private fun same(p: MusicPlan) = listOf(p.cover, p.buttons, p.text, p.way, p.card, p.block, p.pill, p.over)
+
+/** The ready-made looks for a widget of this size, those made for it first, and none that comes out like one before it. */
+fun looksAt(s: Style, w: Float, h: Float): List<Preset> = musicPresets.distinctBy { one ->
+    val look = one.apply(s)
+    val p = MusicPlan.of(look, w, h)
+    listOf(same(p), look.coverShape.takeIf { p.cover != null }, look.playShape, look.buttonShape.takeIf { p.buttons.size > 1 }, look.musicColors, look.musicMain, look.musicOther, look.musicCard)
+}.sortedBy { one -> one.apply(s).musicLayout.size.let { (a, b) -> if (max(a / w, w / a) < 1.35f && max(b / h, h / b) < 1.35f) 0 else 1 } }
+
+/** The placements that differ at this size. Of those that come out the same, the one in use, else the first. */
+fun placementsAt(s: Style, w: Float, h: Float): List<MusicLayout> =
+    MusicLayout.entries.groupBy { same(MusicPlan.of(s.copy(musicLayout = it), w, h)) }.values.map { all -> s.musicLayout.takeIf { it in all } ?: all.first() }.sorted()
 
 /** Colors to take as they are. The first is the play button's, by which it goes. */
 enum class MusicReady(val label: String, val main: Int, val other: Int, val card: Int) {

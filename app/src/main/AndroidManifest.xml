@@ -96,6 +96,19 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/music_info" />
         </receiver>
+        <!-- The same widget in other sizes, which only the app adds. Home screens list the first one. -->
+        <receiver android:name=".MusicWideProvider" android:exported="true" android:label="@string/music_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/music_wide_info" />
+        </receiver>
+        <receiver android:name=".MusicStripProvider" android:exported="true" android:label="@string/music_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/music_strip_info" />
+        </receiver>
+        <receiver android:name=".MusicShortProvider" android:exported="true" android:label="@string/music_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/music_short_info" />
+        </receiver>
         <receiver android:name=".MusicReceiver" android:exported="false" />
         <!-- Android shows the players only to a notification listener. This one asks for no kind of notification, so none is handed to it. -->
         <service

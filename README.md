@@ -68,7 +68,7 @@ How much battery is left, and when it runs out by your phone's own estimate.
 
 The song that plays, with previous, play, next, thumbs up and thumbs down.
 
-- Fifteen looks to start from, each shown as it will be. Then slide through the button placements, the cover designs and the button shapes, and mix them as you like
+- Choose the size, and see fifteen looks as they will be in it. Then slide through the button placements, the cover designs and the button shapes, and mix them as you like
 - Colors that match the artwork, from your wallpaper, eight ready ones, or any you pick
 - How far the song is, as a ring, a wavy line or a block that fills up
 - Turn each thumb on or off

@@ -50,7 +50,7 @@ class MusicTest {
     @Test
     fun settingsSurviveSaving() {
         val s = music.copy(
-            musicLayout = MusicLayout.LOOSE, coverShape = Form.CLOVER, playShape = Form.FLOWER, buttonShape = Form.NONE, thumbsUp = false, thumbsDown = true, songText = false,
+            musicSize = MusicSize.STRIP, musicLayout = MusicLayout.LOOSE, coverShape = Form.CLOVER, playShape = Form.FLOWER, buttonShape = Form.NONE, thumbsUp = false, thumbsDown = true, songText = false,
             songProgress = false, musicColors = MusicColors.CUSTOM, musicMain = 1234, musicOther = -5, musicCard = -77, musicApp = Music.ANY,
         )
         assertEquals(s, Style.fromJson(s.toJson(), music))
@@ -265,7 +265,7 @@ class MusicTest {
             captureRoboImage("build/pictures/editor-music-$tab.png") { AppTheme { Surface { Editor(Kind.MUSIC, s, null, 186f, 186f, true, tab, {}, {}) } } }
         }
         captureRoboImage("build/pictures/editor-music-look.png") {
-            AppTheme { Surface { Column(Modifier.requiredSize(411.dp, 1100.dp).padding(16.dp), Arrangement.spacedBy(12.dp)) { MusicLookSections(preset(0).withColor(0xFF1DB6A8.toInt()), null) {} } } }
+            AppTheme { Surface { Column(Modifier.requiredSize(411.dp, 1100.dp).padding(16.dp), Arrangement.spacedBy(12.dp)) { MusicLookSections(preset(0).withColor(0xFF1DB6A8.toInt()), 186f to 186f) {} } } }
         }
     }
 
@@ -291,9 +291,31 @@ class MusicTest {
         }
     }
 
+    /** Every size has looks of its own, those made for it first, and widgets of every size are found. */
     @Test
-    fun tiles() = captureRoboImage("build/pictures/music-tiles.png") {
-        AppTheme { Surface { Column(Modifier.requiredSize(411.dp, 1500.dp).padding(16.dp)) { MusicTiles(preset(7), 186f to 186f) {} } } }
+    fun sizesHaveTheirLooks() {
+        for (size in MusicSize.entries) {
+            val all = looksAt(music, size.w, size.h)
+            assertTrue("$size ${all.size}", all.size >= 6)
+            MusicLayout.entries.forEach { l -> assertTrue("$size $l", l in placementsAt(music.copy(musicLayout = l), size.w, size.h)) }
+        }
+        assertEquals(musicPresets, looksAt(music, 186f, 186f).let { a -> musicPresets.filter { it in a } })
+        assertEquals("Card", looksAt(music, 374f, 186f)[0].label)
+        assertEquals("Filled block", looksAt(music, 374f, 84f)[0].label)
+        val m = shadowOf(android.appwidget.AppWidgetManager.getInstance(ctx))
+        MusicSize.entries.forEachIndexed { i, size ->
+            m.addBoundWidget(40 + i, android.appwidget.AppWidgetProviderInfo().apply { provider = android.content.ComponentName(ctx, size.provider) })
+            assertEquals(Kind.MUSIC, Widgets.kindOf(ctx, 40 + i))
+            assertEquals(size.provider, Widgets.provider(Kind.MUSIC, music.copy(musicSize = size)))
+        }
+        assertEquals(listOf(40, 41, 42, 43), Widgets.ids(ctx, Kind.MUSIC).toList())
+    }
+
+    @Test
+    fun tiles() = MusicSize.entries.forEach { size ->
+        captureRoboImage("build/pictures/music-tiles-${size.name}.png") {
+            AppTheme { Surface { Column(Modifier.requiredSize(411.dp, 1500.dp).padding(16.dp), Arrangement.spacedBy(12.dp)) { MusicSizes(size, false) {}; MusicTiles(preset(7), size.w to size.h) {} } } }
+        }
     }
 
     /** Each placement with one cover, and without any. */
