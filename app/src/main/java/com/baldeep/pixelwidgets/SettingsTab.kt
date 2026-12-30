@@ -147,7 +147,7 @@ fun LooksPage(onBack: () -> Unit, say: (String) -> Unit) {
         looks.forEach { (name, style) ->
             Panel {
                 Text(name, style = MaterialTheme.typography.titleMedium)
-                WidgetPreview(Kind.CLOCK, Style.clock.withLook(style), null, 330f, 80f)
+                SceneWidget(Kind.CLOCK, Style.clock.withLook(style), null, 330f, 96f, 96f)
                 if (kinds.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                     kinds.forEach { k -> FilledTonalButton(onClick = { using = Triple(name, style, k) }) { Text("Use on ${k.all}") } }
                 }

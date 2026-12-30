@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AColor
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.text.format.DateUtils
 import android.widget.FrameLayout
@@ -73,7 +74,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -100,6 +100,8 @@ import kotlinx.coroutines.withContext
 class EditActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The scene covers all of it, until the person wants to see their wallpaper there
+        window.setBackgroundDrawable(ColorDrawable(AColor.TRANSPARENT))
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
         val kind = (if (id != 0) Widgets.kindOf(this, id) else Kind.entries.firstOrNull { it.name == intent.getStringExtra("kind") })
         if (kind == null) return finish()
@@ -111,7 +113,6 @@ class EditActivity : ComponentActivity() {
                 Scene {
                     // A draft, kept when the phone is turned. The Home screen gets it only with Done or Save.
                     var style by rememberSaveable(stateSaver = draft(kind)) { mutableStateOf(Styles.load(this@EditActivity, kind, id)) }
-                    val history = rememberSaveable(saver = History.saver(kind)) { History() }
                     var leaving by rememberSaveable { mutableStateOf(false) }
                     // The arrow leads to the app's first screen, the phone's own back to where the person came from
                     var byArrow by rememberSaveable { mutableStateOf(false) }
@@ -144,8 +145,7 @@ class EditActivity : ComponentActivity() {
                     Editor(
                         kind, style, real ?: FitData.sample, w, h, placed = id != 0, sample = real == null, title = if (id != 0) Names.of(this@EditActivity, kind, id) else kind.title,
                         startTab = if (intent.getBooleanExtra(SAVED, false)) tabsOf(kind).lastIndex else 0, onBack = { leave(true) },
-                        onChange = { history.changed(style, it); style = it },
-                        onUndo = if (history.isEmpty) null else ({ style = history.undo(style) }),
+                        onChange = { style = it },
                         onDone = {
                             if (id != 0) { save(); finish() } else if (Placing.tells(this@EditActivity)) telling = true else place()
                         },
@@ -194,19 +194,6 @@ fun LeaveDialog(stay: () -> Unit, discard: () -> Unit, new: Kind? = null, save: 
     dismissButton = { TextButton(onClick = discard) { Text("Discard") } },
 )
 
-private val bright = Brush.linearGradient(listOf(Color(0xFF12B5C9), Color(0xFF2E7DD7), Color(0xFFD33A5B), Color(0xFFF08A24), Color(0xFFE2BC22)))
-private val dark = Brush.linearGradient(listOf(Color(0xFF0B1220), Color(0xFF1D2B45), Color(0xFF0E1A17)))
-private val pale = Brush.linearGradient(listOf(Color(0xFFF4EFE6), Color(0xFFDDE7EC)))
-
-/** The widget itself, made by the same code as on the Home screen, on a stand-in for a wallpaper. */
-@Composable
-fun WidgetPreview(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, ground: Int = 0, power: Power? = null) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(listOf(bright, dark, pale)[ground]).padding(horizontal = 12.dp, vertical = 20.dp), contentAlignment = Alignment.Center) {
-        // A slim folder is taller than the settings have room for
-        WidgetPicture(kind, style, data, w, h, if (kind == Kind.FOLDER || kind == Kind.BATTERY || kind == Kind.MUSIC) 230f else h, power, example = false)
-    }
-}
-
 /** The widget straight on the scene. The pale morning gets a darker ground under one without a card, which may be white. */
 @Composable
 fun SceneWidget(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, most: Float, power: Power? = null, example: Boolean = true) {
@@ -254,8 +241,6 @@ fun WidgetPicture(kind: Kind, style: Style, data: FitData?, w: Float, h: Float, 
 fun Editor(
     kind: Kind, s: Style, data: FitData?, w: Float, h: Float, placed: Boolean,
     startTab: Int = 0, onChange: (Style) -> Unit, onDone: () -> Unit, sample: Boolean = false, onBack: () -> Unit = {},
-    /** Null when there is nothing to undo. */
-    onUndo: (() -> Unit)? = null,
     title: String = kind.title,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
@@ -264,7 +249,8 @@ fun Editor(
     val trial = remember { Trial() }
     val shown = trial.style ?: s
     val change = { new: Style -> if (trial.on) trial.style = new else onChange(new) }
-    var ground by rememberSaveable { mutableIntStateOf(0) }
+    var wallpaper by rememberSaveable { mutableStateOf(false) }
+    OwnWallpaper(wallpaper)
     var tall by rememberSaveable { mutableStateOf(false) }
     var trying by rememberSaveable { mutableStateOf(Trying.NOW) }
     var moment by rememberSaveable { mutableStateOf(Moment.NOW) }
@@ -287,17 +273,15 @@ fun Editor(
             key(fetched) {
                 val (mw, mh) = at
                 val power = triedPower(ctx, kind, shown, trying, moment)
-                // Straight on the scene, or on another ground, to see how it does there
-                if (ground == 0) SceneWidget(kind, shown, data, mw, mh, if (kind == Kind.FOLDER || kind == Kind.BATTERY || kind == Kind.MUSIC) 230f else mh, power, example = false)
-                else WidgetPreview(kind, shown, data, mw, mh, ground - 1, power)
+                val most = if (kind == Kind.FOLDER || kind == Kind.BATTERY || kind == Kind.MUSIC) 230f else mh
+                if (wallpaper) WidgetPicture(kind, shown, data, mw, mh, most, power, example = false) else SceneWidget(kind, shown, data, mw, mh, most, power, example = false)
             }
             if (kind == Kind.BATTERY) Chips(Trying.entries, { it.label }, { trying == it }) { trying = it }
             if (kind == Kind.BATTERY && s.batteryLook == BatteryLook.SUN) Chips(Moment.entries, { it.label }, { moment == it }) { moment = it }
-            if (kind == Kind.FIT && sample) Text("Sample numbers. Yours appear once Google Health shares today's.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            if (kind == Kind.FIT && sample) SceneNote("Sample numbers. Yours appear once Google Health shares today's.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Backdrop") { ground = (ground + 1) % 4 }
-                if (!placed && kind != Kind.FOLDER && kind != Kind.MUSIC) PillButton(if (tall) "Two rows" else "One row") { tall = !tall }
-                PillButton("Undo", R.drawable.ic_undo, enabled = onUndo != null) { onUndo?.invoke() }
+                PillButton("On my wallpaper", wallpaper) { wallpaper = !wallpaper }
+                if (!placed && kind != Kind.FOLDER && kind != Kind.MUSIC) PillButton("Two rows", tall) { tall = !tall }
             }
         }
         val round = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)

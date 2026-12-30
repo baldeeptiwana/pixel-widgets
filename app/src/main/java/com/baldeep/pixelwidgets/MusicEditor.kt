@@ -137,7 +137,7 @@ fun <T> Slides(title: String, all: List<T>, now: T, label: (T) -> String, modifi
     val scope = rememberCoroutineScope()
     val current by rememberUpdatedState(now)
     val picked by rememberUpdatedState(pick)
-    // Undo, a ready-made look or the slider beside it can change the choice too
+    // A ready-made look or the slider beside it can change the choice too
     LaunchedEffect(at) { if (pager.settledPage != at) pager.scrollToPage(at) }
     LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { if (all[it] != current) picked(all[it]) } }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {

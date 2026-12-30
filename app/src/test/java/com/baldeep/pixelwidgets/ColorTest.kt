@@ -151,7 +151,7 @@ class ColorTest {
         captureScreenRoboImage("build/pictures/color-live-palette.png")
         rule.onNodeWithText("Use color").performClick()
         rule.waitForIdle()
-        assertEquals("one step to undo", 1, changes)
+        assertEquals("one change", 1, changes)
         assertEquals(RecentColors.all(ctx).first(), style.accent)
         rule.onNodeWithText("Use color").assertDoesNotExist()
         Battery.sample = null

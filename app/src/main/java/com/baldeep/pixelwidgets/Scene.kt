@@ -1,5 +1,7 @@
 package com.baldeep.pixelwidgets
 
+import android.app.Activity
+import android.view.WindowManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +43,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -70,6 +74,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -122,6 +127,9 @@ private fun DrawScope.scene(c: SceneColors) {
 @Stable
 class SceneState(val soft: ImageBitmap, internal val frost: Color, internal val veil: Color) {
     var calm by mutableStateOf(false)
+
+    /** Nothing is drawn, so that what lies behind the window can be seen. */
+    var clear by mutableStateOf(false)
     internal var veiled by mutableFloatStateOf(0f)
     internal var size by mutableStateOf(IntSize.Zero)
 }
@@ -145,6 +153,7 @@ fun Scene(calm: Boolean = false, content: @Composable BoxScope.() -> Unit) {
     state.veiled = veil
     Box(Modifier.fillMaxSize().onGloballyPositioned { state.size = it.size }) {
         Canvas(Modifier.matchParentSize()) {
+            if (state.clear) return@Canvas
             scene(colors)
             drawRect(colors.calm, alpha = state.veiled)
         }
@@ -207,14 +216,38 @@ fun BigButton(text: String, main: Boolean, modifier: Modifier = Modifier, onClic
     }
 }
 
-/** A small frosted button beside a widget. */
+/** What lies on the scene by itself and has words on it. Not frosted, as the sky there can be as light as they are. */
 @Composable
-fun PillButton(text: String, icon: Int? = null, enabled: Boolean = true, onClick: () -> Unit) = Row(
-    Modifier.heightIn(min = 46.dp).frost(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp).graphicsLayer { alpha = if (enabled) 1f else .45f },
-    Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
-) {
-    if (icon != null) Icon(painterResource(icon), null, Modifier.size(20.dp))
-    Text(text, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+private fun solid() = MaterialTheme.colorScheme.surfaceContainerHigh
+
+/** A small button beside a widget. */
+@Composable
+fun PillButton(text: String, on: Boolean = false, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Box(
+        Modifier.heightIn(min = 46.dp).clip(CircleShape).background(if (on) c.primary else solid()).toggleable(on, role = Role.Switch) { onClick() }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center,
+    ) { Text(text, color = if (on) c.onPrimary else c.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1) }
+}
+
+/** A few words that lie on the scene by themselves. */
+@Composable
+fun SceneNote(text: String) = Text(
+    text, Modifier.clip(RoundedCornerShape(18.dp)).background(solid()).padding(horizontal = 16.dp, vertical = 8.dp), MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+)
+
+/** While [show], the phone's own wallpaper takes the place of the scene. Android puts it behind the window, and the app never gets to read it. */
+@Composable
+fun OwnWallpaper(show: Boolean) {
+    val scene = LocalScene.current
+    val window = (LocalContext.current as? Activity)?.window
+    DisposableEffect(show, scene, window) {
+        if (show) window?.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        scene?.clear = show
+        onDispose {
+            scene?.clear = false
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        }
+    }
 }
 
 /** One of a few, side by side, with the chosen one in cream. */
@@ -234,9 +267,10 @@ fun <T> Segments(all: List<T>, label: (T) -> String, on: T, modifier: Modifier =
 @Composable
 fun PickChip(on: Boolean, pick: () -> Unit, label: @Composable () -> Unit, leadingIcon: (@Composable () -> Unit)? = null) {
     val c = MaterialTheme.colorScheme
+    val ground = if (LocalOnFrost.current || LocalScene.current == null) wash() else solid()
     FilterChip(
         on, pick, label, leadingIcon = leadingIcon, shape = CircleShape, border = null,
-        colors = FilterChipDefaults.filterChipColors(containerColor = wash(), labelColor = c.onSurface, selectedContainerColor = c.primary, selectedLabelColor = c.onPrimary, selectedLeadingIconColor = c.onPrimary),
+        colors = FilterChipDefaults.filterChipColors(containerColor = ground, labelColor = c.onSurface, selectedContainerColor = c.primary, selectedLabelColor = c.onPrimary, selectedLeadingIconColor = c.onPrimary),
     )
 }
 
@@ -267,7 +301,10 @@ fun BackBar(title: String, onBack: () -> Unit, end: @Composable () -> Unit = { B
     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
 ) {
     RoundButton(R.drawable.ic_back, "Back", onClick = onBack)
-    Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        val ground = if (LocalScene.current?.clear == true) Modifier.frost(CircleShape).padding(horizontal = 18.dp, vertical = 8.dp) else Modifier
+        Text(title, ground.semantics { heading() }, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
     end()
 }
 

@@ -291,7 +291,7 @@ class PicturesTest {
 
     @Test
     fun editorWeather() = under(2, 0) {
-        captureRoboImage("build/pictures/editor-weather.png") { AppTheme { Scene { Editor(Kind.CLOCK, Style.clock.withSky(), day, 360f, 92f, true, 2, {}, {}, onUndo = {}) } } }
+        captureRoboImage("build/pictures/editor-weather.png") { AppTheme { Scene { Editor(Kind.CLOCK, Style.clock.withSky(), day, 360f, 92f, true, 2, {}, {}) } } }
     }
 
     /** The case from the phone: Fredoka, medium, 84%, on a 374 x 96 widget. */
@@ -412,26 +412,6 @@ class PicturesTest {
         assertEquals(emptyList<Detail>(), Style.fromJson("""{"detail":"NONE"}""", Style.clock).details)
         val new = Style.clock.copy(name2 = "New Delhi", lat2 = 28.6358, lon2 = 77.2245, details = listOf(Detail.FEELS, Detail.VPD), dayBar = false)
         assertEquals(new, Style.fromJson(new.toJson(), Style.clock))
-    }
-
-    @Test
-    fun undoTakesBackOneChangeAtATime() {
-        val h = History()
-        var s = Style.clock
-        var time = 0L
-        fun set(new: Style, wait: Long) { time += wait; h.changed(s, new, time); s = new }
-        val start = s
-        set(s.copy(font = WidgetFont.ANTON), 5000)
-        val before = s
-        for (n in 41..60) set(s.copy(tempSize = n), 30) // one pull on a slider
-        set(s.copy(shadow = !s.shadow), 100)
-        set(s.copy(shadow = !s.shadow), 100)
-        s = h.undo(s); assertEquals(before.copy(tempSize = 60, shadow = !before.shadow), s)
-        s = h.undo(s); assertEquals(before.copy(tempSize = 60), s)
-        s = h.undo(s); assertEquals(before, s)
-        s = h.undo(s); assertEquals(start, s)
-        assertEquals(true, h.isEmpty)
-        assertEquals(start, h.undo(s))
     }
 
     /** Android drops a widget whose pictures take more than one and a half screens. */
