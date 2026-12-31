@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Color as AColor
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.view.WindowManager
 import android.text.format.DateUtils
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
@@ -100,7 +101,8 @@ import kotlinx.coroutines.withContext
 class EditActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The scene covers all of it, until the person wants to see their wallpaper there
+        // Behind this page lies the phone's own wallpaper. Android puts it there, and the app never gets to read it
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         window.setBackgroundDrawable(ColorDrawable(AColor.TRANSPARENT))
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
         val kind = (if (id != 0) Widgets.kindOf(this, id) else Kind.entries.firstOrNull { it.name == intent.getStringExtra("kind") })
@@ -109,8 +111,8 @@ class EditActivity : ComponentActivity() {
         val (w, h) = if (id != 0) Widgets.size(this, id) else if (kind == Kind.FOLDER) 300f to 200f else if (kind == Kind.MUSIC) 186f to 186f else 360f to 92f
         setContent {
             AppTheme {
-                BarColors()
-                Scene {
+                BarColors(onWallpaper = true)
+                Scene(clear = true) {
                     // A draft, kept when the phone is turned. The Home screen gets it only with Done or Save.
                     var style by rememberSaveable(stateSaver = draft(kind)) { mutableStateOf(Styles.load(this@EditActivity, kind, id)) }
                     var leaving by rememberSaveable { mutableStateOf(false) }
@@ -249,14 +251,11 @@ fun Editor(
     val trial = remember { Trial() }
     val shown = trial.style ?: s
     val change = { new: Style -> if (trial.on) trial.style = new else onChange(new) }
-    var wallpaper by rememberSaveable { mutableStateOf(false) }
-    OwnWallpaper(wallpaper)
-    var tall by rememberSaveable { mutableStateOf(false) }
     var trying by rememberSaveable { mutableStateOf(Trying.NOW) }
     var moment by rememberSaveable { mutableStateOf(Moment.NOW) }
     // A placed music widget can be looked at in other sizes, a new one is added in the size chosen
     var tried by rememberSaveable { mutableStateOf<MusicSize?>(null) }
-    val at = s.folderSize.takeIf { kind == Kind.FOLDER && !placed }?.let { it.w to it.h } ?: (if (placed) tried else s.musicSize)?.takeIf { kind == Kind.MUSIC }?.let { it.w to it.h } ?: (w to if (tall) 190f else h)
+    val at = s.folderSize.takeIf { kind == Kind.FOLDER && !placed }?.let { it.w to it.h } ?: s.clockSize.takeIf { kind == Kind.CLOCK && !placed }?.let { it.w to it.h } ?: (if (placed) tried else s.musicSize)?.takeIf { kind == Kind.MUSIC }?.let { it.w to it.h } ?: (w to h)
     val ctx = LocalContext.current
     var fetched by remember { mutableIntStateOf(0) }
     LaunchedEffect(s.scheme, s.weather, s.lat1, s.lon1, s.lat2, s.lon2) {
@@ -273,16 +272,15 @@ fun Editor(
             key(fetched) {
                 val (mw, mh) = at
                 val power = triedPower(ctx, kind, shown, trying, moment)
-                val most = if (kind == Kind.FOLDER || kind == Kind.BATTERY || kind == Kind.MUSIC) 230f else mh
-                if (wallpaper) WidgetPicture(kind, shown, data, mw, mh, most, power, example = false) else SceneWidget(kind, shown, data, mw, mh, most, power, example = false)
+                val most = if (kind == Kind.FOLDER || kind == Kind.BATTERY || kind == Kind.MUSIC || kind == Kind.CLOCK && !placed) 230f else mh
+                WidgetPicture(kind, shown, data, mw, mh, most, power, example = false)
             }
-            if (kind == Kind.BATTERY) Chips(Trying.entries, { it.label }, { trying == it }) { trying = it }
-            if (kind == Kind.BATTERY && s.batteryLook == BatteryLook.SUN) Chips(Moment.entries, { it.label }, { moment == it }) { moment = it }
+            // These change only the sample above them
+            if (kind == Kind.BATTERY) SceneCard("Preview") {
+                Chips(Trying.entries, { it.label }, { trying == it }) { trying = it }
+                if (s.batteryLook == BatteryLook.SUN) Chips(Moment.entries, { it.label }, { moment == it }) { moment = it }
+            }
             if (kind == Kind.FIT && sample) SceneNote("Sample numbers. Yours appear once Google Health shares today's.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("On my wallpaper", wallpaper) { wallpaper = !wallpaper }
-                if (!placed && kind != Kind.FOLDER && kind != Kind.MUSIC) PillButton("Two rows", tall) { tall = !tall }
-            }
         }
         val round = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
         val sheet = Modifier.weight(1f).fillMaxWidth().frost(round).background(MaterialTheme.colorScheme.surfaceDim.copy(alpha = .4f))
@@ -296,6 +294,7 @@ fun Editor(
             CompositionLocalProvider(LocalTrial provides trial) { when {
                 tabs[tab] == "Look" -> {
                     if (kind == Kind.MUSIC) MusicSizes(if (placed) tried else s.musicSize, placed) { if (placed) tried = it else if (it != null) onChange(s.copy(musicSize = it)) }
+                    if (kind == Kind.CLOCK && !placed) ClockSizes(s.clockSize) { onChange(s.copy(clockSize = it)) }
                     Look(kind, s, data, at, change)
                 }
                 tabs[tab] == "Player" -> MusicPlayer(s, change)

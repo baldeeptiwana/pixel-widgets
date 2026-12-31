@@ -60,7 +60,23 @@ enum class FolderSize(val columns: Int, val rows: Int, val w: Float, val h: Floa
     ROW(4, 1, 374f, 96f, FolderRowProvider::class.java),
     WIDE(4, 2, 374f, 203f, FolderWideProvider::class.java);
 
-    val label get() = "$columns by $rows"
+    val label get() = cells(columns, rows)
+}
+
+fun cells(columns: Int, rows: Int) = "$columns by $rows"
+
+/** Sizes to add a clock in. */
+enum class ClockSize(val columns: Int, val rows: Int, val w: Float, val h: Float, val provider: Class<out ClockProvider>) {
+    SHORT(2, 1, 180f, 96f, Clock2x1Provider::class.java),
+    STRIP3(3, 1, 277f, 96f, Clock3x1Provider::class.java),
+    STRIP(4, 1, 374f, 96f, ClockProvider::class.java),
+    SQUARE(2, 2, 180f, 203f, Clock2x2Provider::class.java),
+    WIDE3(3, 2, 277f, 203f, Clock3x2Provider::class.java),
+    WIDE(4, 2, 374f, 203f, Clock4x2Provider::class.java),
+    BIG3(3, 3, 277f, 310f, Clock3x3Provider::class.java),
+    BIG(4, 3, 374f, 310f, Clock4x3Provider::class.java);
+
+    val label get() = cells(columns, rows)
 }
 
 object FolderViews {

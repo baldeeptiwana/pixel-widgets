@@ -156,6 +156,7 @@ object Widgets {
     fun provider(kind: Kind, s: Style): Class<out BaseProvider> = when (kind) {
         Kind.MUSIC -> s.musicSize.provider
         Kind.FOLDER -> s.folderSize.provider
+        Kind.CLOCK -> s.clockSize.provider
         else -> provider(kind)
     }
 
@@ -163,6 +164,7 @@ object Widgets {
         val all = when (kind) {
             Kind.MUSIC -> MusicSize.entries.map { it.provider }
             Kind.FOLDER -> FolderSize.entries.map { it.provider }
+            Kind.CLOCK -> ClockSize.entries.map { it.provider }
             else -> listOf(provider(kind))
         }
         all.flatMap { m.getAppWidgetIds(ComponentName(ctx, it)).toList() }.toIntArray()
@@ -170,7 +172,7 @@ object Widgets {
 
     fun kindOf(ctx: Context, id: Int): Kind? =
         when (AppWidgetManager.getInstance(ctx).getAppWidgetInfo(id)?.provider?.className) {
-            ClockProvider::class.java.name -> Kind.CLOCK
+            in ClockSize.entries.map { it.provider.name } -> Kind.CLOCK
             FitProvider::class.java.name -> Kind.FIT
             in FolderSize.entries.map { it.provider.name } -> Kind.FOLDER
             BatteryProvider::class.java.name -> Kind.BATTERY
@@ -317,12 +319,19 @@ abstract class BaseProvider(private val kind: Kind) : AppWidgetProvider() {
     }
 }
 
-class ClockProvider : BaseProvider(Kind.CLOCK)
+open class ClockProvider : BaseProvider(Kind.CLOCK)
 class FitProvider : BaseProvider(Kind.FIT)
 open class FolderProvider : BaseProvider(Kind.FOLDER)
 class BatteryProvider : BaseProvider(Kind.BATTERY)
 
 /** The same widgets, added in other sizes. */
+class Clock2x1Provider : ClockProvider()
+class Clock3x1Provider : ClockProvider()
+class Clock2x2Provider : ClockProvider()
+class Clock3x2Provider : ClockProvider()
+class Clock4x2Provider : ClockProvider()
+class Clock3x3Provider : ClockProvider()
+class Clock4x3Provider : ClockProvider()
 class FolderSlim2Provider : FolderProvider()
 class FolderSlim3Provider : FolderProvider()
 class FolderSquareProvider : FolderProvider()

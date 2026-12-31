@@ -74,7 +74,7 @@ private fun rememberDrawer(app: String): (Style, Float, Float) -> MusicRenderer 
 
 /** The size comes first, as the looks depend on it. [now]: null for the size that a placed widget has. */
 @Composable
-fun MusicSizes(now: MusicSize?, placed: Boolean, pick: (MusicSize?) -> Unit) = Section("Size", now?.label ?: "As on your Home screen", first = true) {
+fun MusicSizes(now: MusicSize?, placed: Boolean, pick: (MusicSize?) -> Unit) = Section(if (placed) "Preview in another size" else "Size", now?.label ?: "As on your Home screen", first = true) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         (if (placed) listOf(null) + MusicSize.entries else MusicSize.entries).forEach { size ->
             val on = size == now

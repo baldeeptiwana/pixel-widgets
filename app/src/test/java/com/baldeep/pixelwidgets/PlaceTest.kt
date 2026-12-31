@@ -121,16 +121,33 @@ class PlaceTest {
     }
 
     @Test
-    fun everyFolderSizeIsAWidgetOfItsOwn() {
-        assertEquals(FolderSize.entries.size, FolderSize.entries.map { it.provider }.distinct().size)
+    fun aClockIsAddedInItsSize() {
+        shadowOf(manager).setRequestPinAppWidgetSupported(true)
+        page(Kind.CLOCK).use {
+            rule.onNodeWithText("4 by 2").performScrollTo().performClick()
+            rule.onNodeWithText("Add to Home screen").performClick()
+            rule.onNodeWithText("Continue").performClick()
+            rule.waitForIdle()
+            val asked = Kept.fromJson(adding())!!
+            assertEquals(Clock4x2Provider::class.java, Widgets.provider(Kind.CLOCK, asked.style))
+            placed(42, Clock4x2Provider::class.java)
+        }
+        assertEquals(Kind.CLOCK, Widgets.kindOf(ctx, 42))
+        assertTrue(42 in Widgets.ids(ctx, Kind.CLOCK))
+    }
+
+    @Test
+    fun everySizeIsAWidgetOfItsOwn() {
+        val all = FolderSize.entries.map { it.label to it.provider } + ClockSize.entries.map { it.label to it.provider }
+        assertEquals(all.size, all.map { it.second }.distinct().size)
         val pm = ctx.packageManager
         val dir = ctx.resources
-        FolderSize.entries.forEach { size ->
-            val info = pm.getReceiverInfo(ComponentName(ctx, size.provider), android.content.pm.PackageManager.GET_META_DATA)
+        all.forEach { (label, provider) ->
+            val info = pm.getReceiverInfo(ComponentName(ctx, provider), android.content.pm.PackageManager.GET_META_DATA)
             val x = dir.getXml(info.metaData.getInt("android.appwidget.provider"))
             while (x.next() != org.xmlpull.v1.XmlPullParser.START_TAG) Unit
             val ns = "http://schemas.android.com/apk/res/android"
-            assertEquals(size.label, "${x.getAttributeValue(ns, "targetCellWidth")} by ${x.getAttributeValue(ns, "targetCellHeight")}")
+            assertEquals(label, "${x.getAttributeValue(ns, "targetCellWidth")} by ${x.getAttributeValue(ns, "targetCellHeight")}")
         }
     }
 }

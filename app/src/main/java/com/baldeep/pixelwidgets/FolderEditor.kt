@@ -182,8 +182,15 @@ fun FolderIcons(s: Style, set: (Style) -> Unit) {
 
 /** How big a new folder is. It comes first, as the preview is shown in it. */
 @Composable
-fun FolderSizes(now: FolderSize, pick: (FolderSize) -> Unit) = Section("Size", now.label, first = true) {
-    FolderSize.entries.chunked(4).forEach { row ->
+fun FolderSizes(now: FolderSize, pick: (FolderSize) -> Unit) = Sizes(FolderSize.entries, now, "folder", { it.columns }, { it.rows }, pick)
+
+/** The same for a new clock. */
+@Composable
+fun ClockSizes(now: ClockSize, pick: (ClockSize) -> Unit) = Sizes(ClockSize.entries, now, "clock", { it.columns }, { it.rows }, pick)
+
+@Composable
+private fun <T> Sizes(all: List<T>, now: T, what: String, columns: (T) -> Int, rows: (T) -> Int, pick: (T) -> Unit) = Section("Size", cells(columns(now), rows(now)), first = true) {
+    all.chunked(4).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { size ->
                 val on = size == now
@@ -194,12 +201,12 @@ fun FolderSizes(now: FolderSize, pick: (FolderSize) -> Unit) = Section("Size", n
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(Modifier.height(44.dp), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size((size.columns * 11).dp, (size.rows * 11).dp).background(ink, RoundedCornerShape(4.dp)))
+                        Box(Modifier.size((columns(size) * 11).dp, (rows(size) * 11).dp).background(ink, RoundedCornerShape(4.dp)))
                     }
-                    Text(size.label, style = MaterialTheme.typography.labelLarge, color = ink)
+                    Text(cells(columns(size), rows(size)), style = MaterialTheme.typography.labelLarge, color = ink)
                 }
             }
         }
     }
-    Text("Columns by rows. On the Home screen you can still touch and hold the folder and drag its edges.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Columns by rows. On the Home screen you can still touch and hold the $what and drag its edges.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

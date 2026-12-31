@@ -3,6 +3,9 @@ package com.baldeep.pixelwidgets
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -52,13 +55,19 @@ class EditorTest {
         Weather.sample = null
     }
 
-    private fun page(kind: Kind) {
+    @androidx.compose.runtime.Composable
+    private fun Behind(content: @androidx.compose.runtime.Composable () -> Unit) = AppTheme {
+        // Something as busy as a wallpaper can be
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(0xFF3E6FA8, 0xFFE9B7A0, 0xFFF7E9D2).map { androidx.compose.ui.graphics.Color(it) }))) { Scene(clear = true) { content() } }
+    }
+
+    private fun page(kind: Kind, placed: Boolean = true) {
         val ctx = ApplicationProvider.getApplicationContext<Application>()
         val style = if (kind == Kind.BATTERY) Style.default(kind).copy(batteryLook = BatteryLook.SUN) else Style.default(kind)
-        ui.setContent { AppTheme { Scene { Editor(kind, style, FitData.sample, if (kind == Kind.MUSIC) 186f else 374f, if (kind == Kind.MUSIC) 186f else 120f, kind != Kind.FIT, 0, {}, {}, sample = true) } } }
+        ui.setContent { Behind { Editor(kind, style, FitData.sample, if (kind == Kind.MUSIC) 186f else if (placed) 374f else 360f, if (kind == Kind.MUSIC) 186f else if (placed) 120f else 92f, placed, 0, {}, {}, sample = true) } }
         ui.onNodeWithText("Undo").assertDoesNotExist()
         ui.onNodeWithText("Backdrop").assertDoesNotExist()
-        ui.onRoot().captureRoboImage("build/pictures/page-${kind.name.lowercase()}-${if (ctx.resources.configuration.isNightModeActive) "dark" else "light"}.png")
+        ui.onRoot().captureRoboImage("build/pictures/${if (placed) "page" else "new"}-${kind.name.lowercase()}-${if (ctx.resources.configuration.isNightModeActive) "dark" else "light"}.png")
     }
 
     @Test fun clockPage() = page(Kind.CLOCK)
@@ -71,23 +80,27 @@ class EditorTest {
     @Test @Config(qualifiers = "w411dp-h917dp-notnight-420dpi") fun fitPageByDay() = page(Kind.FIT)
     @Test @Config(qualifiers = "w411dp-h917dp-notnight-420dpi") fun batteryPageByDay() = page(Kind.BATTERY)
 
-    /** The window asks Android for the wallpaper only while the button is on, and the scene makes way for it. */
+    /** A new widget's page, as the activity shows it: on the phone's own wallpaper, and with no buttons for it. */
     @Test
-    fun theOwnWallpaperComesAndGoes() {
-        var scene: SceneState? = null
-        var window: android.view.Window? = null
-        ui.setContent {
-            window = (androidx.compose.ui.platform.LocalContext.current as android.app.Activity).window
-            AppTheme { Scene { scene = LocalScene.current; Editor(Kind.BATTERY, Style.default(Kind.BATTERY), null, 374f, 120f, true, 0, {}, {}) } }
+    fun theWallpaperIsAlwaysBehindTheSample() {
+        for (kind in Kind.entries) {
+            val ctx = ApplicationProvider.getApplicationContext<Application>()
+            androidx.test.core.app.ActivityScenario.launch<EditActivity>(android.content.Intent(ctx, EditActivity::class.java).putExtra("kind", kind.name)).use { s ->
+                s.onActivity { assertEquals(true, it.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER != 0) }
+                listOf("On my wallpaper", "Two rows").forEach { ui.onNodeWithText(it).assertDoesNotExist() }
+            }
         }
-        fun asks() = window!!.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER != 0
-        assertEquals(false to false, asks() to scene!!.clear)
-        ui.onNodeWithText("On my wallpaper").performClick()
-        ui.waitForIdle()
-        assertEquals(true to true, asks() to scene!!.clear)
-        ui.onRoot().captureRoboImage("build/pictures/page-wallpaper.png")
-        ui.onNodeWithText("On my wallpaper").performClick()
-        ui.waitForIdle()
-        assertEquals(false to false, asks() to scene!!.clear)
+    }
+
+    @Test fun newFitPage() = page(Kind.FIT, false)
+    @Test fun newBatteryPage() = page(Kind.BATTERY, false)
+    @Test fun newClockPages() {
+        var size by androidx.compose.runtime.mutableStateOf(ClockSize.STRIP)
+        ui.setContent { Behind { Editor(Kind.CLOCK, Style.clock.withSky().copy(clockSize = size), null, 360f, 92f, false, 0, {}, {}) } }
+        ClockSize.entries.forEach {
+            size = it
+            ui.waitForIdle()
+            ui.onRoot().captureRoboImage("build/pictures/new-clock-${it.columns}x${it.rows}.png")
+        }
     }
 }

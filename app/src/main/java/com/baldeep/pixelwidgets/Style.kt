@@ -156,6 +156,8 @@ data class Style(
     /** What size a new widget is added in. Not that of one on the Home screen, which only the person can change. */
     /** What a new folder is added in. */
     val folderSize: FolderSize = FolderSize.SLIM,
+    /** What a new clock is added in. */
+    val clockSize: ClockSize = ClockSize.STRIP,
     val musicSize: MusicSize = MusicSize.SQUARE,
     val musicLayout: MusicLayout = MusicLayout.CORNERS,
     val coverShape: Form = Form.CIRCLE,
@@ -221,7 +223,7 @@ data class Style(
         put("tone", tone.name); put("details", details.joinToString(",") { it.name }); put("dayBar", dayBar)
         put("showTime", showTime); put("tapClock", tapClock); put("tapSteps", tapSteps); put("tapRest", tapRest)
         put("apps", JSONArray(apps)); put("iconColors", iconColors.name); put("iconBack", iconBack); put("iconFront", iconFront)
-        put("iconShape", iconShape.name); put("iconSize", iconSize); put("appNames", appNames); put("plus", plus); put("folderSize", folderSize.name)
+        put("iconShape", iconShape.name); put("iconSize", iconSize); put("appNames", appNames); put("plus", plus); put("folderSize", folderSize.name); put("clockSize", clockSize.name)
         put("batteryLook", batteryLook.name); put("lowLevel", lowLevel); put("tapBattery", tapBattery)
         put("musicForm", 2); put("musicSize", musicSize.name); put("musicLayout", musicLayout.name); put("coverShape", coverShape.name); put("playShape", playShape.name); put("buttonShape", buttonShape.name)
         put("thumbsUp", thumbsUp); put("thumbsDown", thumbsDown); put("songText", songText); put("songProgress", songProgress)
@@ -313,6 +315,7 @@ data class Style(
                 lowLevel = o.optInt("lowLevel", d.lowLevel).coerceIn(0, 50),
                 tapBattery = o.optString("tapBattery", d.tapBattery),
                 folderSize = pick(o.optString("folderSize"), d.folderSize),
+                clockSize = pick(o.optString("clockSize"), d.clockSize),
                 musicSize = pick(o.optString("musicSize"), d.musicSize),
                 musicLayout = pick(o.optString("musicLayout"), d.musicLayout),
                 // Up to 1.34 the buttons alone still had a cover

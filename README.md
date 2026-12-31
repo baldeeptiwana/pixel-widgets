@@ -101,7 +101,7 @@ It is off until you turn it on, and it needs Android's Accessibility permission.
 | :---: | :---: | :---: | :---: |
 | <img src="docs/app-all.png" alt="The All widgets tab" width="200"> | <img src="docs/app-home.png" alt="The On Home screen tab" width="200"> | <img src="docs/app-editor.png" alt="Customizing the clock, with a live preview" width="200"> | <img src="docs/app-settings.png" alt="The Settings tab" width="200"> |
 
-- **Live preview** of every change, also on your own wallpaper. Nothing reaches the Home screen until you tap Done.
+- **Live preview** of every change, on your own wallpaper. Nothing reaches the Home screen until you tap Done.
 - **Saved looks and settings**, so you can try something new and go back.
 - **Backup to a file**, with every widget's name and settings.
 - **Updates in the app**, installed with a tap.

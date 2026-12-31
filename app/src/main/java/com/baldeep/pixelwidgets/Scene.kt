@@ -1,7 +1,5 @@
 package com.baldeep.pixelwidgets
 
-import android.app.Activity
-import android.view.WindowManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -28,7 +26,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,11 +36,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -74,7 +69,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -123,13 +117,10 @@ private fun DrawScope.scene(c: SceneColors) {
     scale(x, y, Offset.Zero) { hills.forEachIndexed { i, hill -> drawPath(hill, c.hills[i]) } }
 }
 
-/** [calm]: how far the scene steps back, so that words can stand anywhere on it. */
+/** [calm]: how far the scene steps back, so that words can stand anywhere on it. [clear]: nothing of it is drawn, and what lies behind the window can be seen. */
 @Stable
-class SceneState(val soft: ImageBitmap, internal val frost: Color, internal val veil: Color) {
+class SceneState(val soft: ImageBitmap, internal val frost: Color, internal val veil: Color, val clear: Boolean) {
     var calm by mutableStateOf(false)
-
-    /** Nothing is drawn, so that what lies behind the window can be seen. */
-    var clear by mutableStateOf(false)
     internal var veiled by mutableFloatStateOf(0f)
     internal var size by mutableStateOf(IntSize.Zero)
 }
@@ -141,13 +132,13 @@ private val LocalOnFrost = compositionLocalOf { false }
 
 /** The wallpaper over the whole window, with [content] on it. */
 @Composable
-fun Scene(calm: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+fun Scene(calm: Boolean = false, clear: Boolean = false, content: @Composable BoxScope.() -> Unit) {
     val colors = if (AppColors.dark()) dusk else morning
-    val state = remember(colors) {
+    val state = remember(colors, clear) {
         // So small that it is a blur once it is drawn large. Panels show this one, which costs nothing while they move
         val soft = ImageBitmap(16, 36)
         CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(soft), Size(16f, 36f)) { scene(colors) }
-        SceneState(soft, colors.frost, colors.calm).also { it.calm = calm }
+        SceneState(soft, colors.frost, colors.calm, clear).also { it.calm = calm }
     }
     val veil by animateFloatAsState(if (state.calm) .56f else 0f, label = "calm")
     state.veiled = veil
@@ -220,13 +211,13 @@ fun BigButton(text: String, main: Boolean, modifier: Modifier = Modifier, onClic
 @Composable
 private fun solid() = MaterialTheme.colorScheme.surfaceContainerHigh
 
-/** A small button beside a widget. */
+/** A few buttons that lie on the scene, with a [title] that says what they are for. */
 @Composable
-fun PillButton(text: String, on: Boolean = false, onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Box(
-        Modifier.heightIn(min = 46.dp).clip(CircleShape).background(if (on) c.primary else solid()).toggleable(on, role = Role.Switch) { onClick() }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center,
-    ) { Text(text, color = if (on) c.onPrimary else c.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1) }
+fun SceneCard(title: String, content: @Composable ColumnScope.() -> Unit) = OnPanel {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(solid()).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+        content()
+    }
 }
 
 /** A few words that lie on the scene by themselves. */
@@ -234,21 +225,6 @@ fun PillButton(text: String, on: Boolean = false, onClick: () -> Unit) {
 fun SceneNote(text: String) = Text(
     text, Modifier.clip(RoundedCornerShape(18.dp)).background(solid()).padding(horizontal = 16.dp, vertical = 8.dp), MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
 )
-
-/** While [show], the phone's own wallpaper takes the place of the scene. Android puts it behind the window, and the app never gets to read it. */
-@Composable
-fun OwnWallpaper(show: Boolean) {
-    val scene = LocalScene.current
-    val window = (LocalContext.current as? Activity)?.window
-    DisposableEffect(show, scene, window) {
-        if (show) window?.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-        scene?.clear = show
-        onDispose {
-            scene?.clear = false
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-        }
-    }
-}
 
 /** One of a few, side by side, with the chosen one in cream. */
 @Composable

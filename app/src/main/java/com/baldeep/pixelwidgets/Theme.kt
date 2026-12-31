@@ -1,5 +1,7 @@
 package com.baldeep.pixelwidgets
 
+import android.app.WallpaperColors
+import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Color
 import androidx.activity.ComponentActivity
@@ -14,6 +16,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -54,12 +57,15 @@ object AppColors {
 
 /** Gives the phone's own bars icons that can be seen on the app's colors. */
 @Composable
-fun BarColors() {
+fun BarColors(onWallpaper: Boolean = false) {
     val activity = LocalContext.current as? ComponentActivity ?: return
     val dark = AppColors.dark()
-    DisposableEffect(dark) {
+    // On the wallpaper it is that which counts. Android tells whether it is light, without the picture itself
+    val hints = remember(onWallpaper) { if (onWallpaper) WallpaperManager.getInstance(activity).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)?.colorHints else null }
+    val darkTop = if (hints != null) hints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT == 0 else dark
+    DisposableEffect(dark, darkTop) {
         activity.enableEdgeToEdge(
-            SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+            SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTop },
             SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
         )
         // The scene goes on under the phone's own buttons
