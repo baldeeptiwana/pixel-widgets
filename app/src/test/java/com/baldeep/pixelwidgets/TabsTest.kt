@@ -27,6 +27,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -401,5 +403,23 @@ class TabsTest {
         shoot("saved-looks")
         rename("Moss")
         assertEquals(listOf("Moss"), Looks.all(ctx).map { it.first })
+    }
+
+    @Test
+    fun aPadCanBeDraggedToAnotherEdgeAndMoreAdded() {
+        var s by mutableStateOf(CursorStyle(on = true))
+        ui.setContent { AppTheme { Scene(calm = true) { CursorScreen(s, true, {}, {}, {}, {}) { s = it } } } }
+        ui.onNodeWithContentDescription("Where the pads are").performScrollTo().performTouchInput { swipe(centerLeft, Offset(right - 2f, height * .2f), 300) }
+        ui.runOnIdle { assertEquals(PadEdge.RIGHT to 20, s.pads.single().let { it.edge to it.place }) }
+        ui.onNodeWithText("Flashlight").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(PadAct.LIGHT, s.pads.single().act) }
+        ui.onNodeWithText("Add another pad").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(listOf(PadAct.LIGHT, PadAct.SCREENSHOT), s.pads.map { it.act }) }
+        repeat(2) {
+            if (it == 1) ui.onNodeWithText("Change").performScrollTo().performClick()
+            ui.onNodeWithText("Remove this pad").performScrollTo().performClick()
+        }
+        ui.runOnIdle { assertTrue(s.pads.isEmpty()) }
+        ui.onNodeWithText("Add a pad").assertExists()
     }
 }

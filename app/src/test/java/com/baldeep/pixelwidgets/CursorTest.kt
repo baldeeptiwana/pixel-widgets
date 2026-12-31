@@ -398,20 +398,100 @@ class CursorTest {
         assertNull(off.push())
     }
 
+    /** The cursor of [called] with the thumb on the circle, so that a move of 10 takes it by 26. */
+    private fun steering(s: CursorStyle) = called(s).apply { circleDown(320f, 500f, 1000); circleMove(320f, 520f, 1010) }
+
     @Test
-    fun aScreenshotTakesAStayAtTheBottom() {
-        fun down(s: CursorStyle) = called(s).apply { circleDown(320f, 500f, 1000); circleMove(320f, 520f, 1010); circleMove(320f, 760f, 1020) }
-        assertNull("off at first", down(CursorStyle()).wake)
-        val h = down(CursorStyle(shot = true))
-        assertEquals(899f, h.cursor.y)
-        assertTrue(h.time(1420))
-        assertEquals(Deed.Screenshot, h.push())
-        h.circleMove(320f, 790f, 1500)
-        assertNull("once", h.wake)
-        val visit = down(CursorStyle(shot = true))
-        visit.circleMove(320f, 740f, 1200)
-        assertNull(visit.wake)
-        assertNull(visit.push())
+    fun aPadDoesItsDeedOnceItIsFull() {
+        val h = steering(CursorStyle(pads = listOf(PushPad(place = 50))))
+        h.circleMove(320f, 550f, 1020) // to 250, 428
+        h.circleMove(220f, 550f, 1030) // to the edge, and 10 beyond
+        assertEquals(0f, h.cursor.x)
+        assertTrue(h.pad != null && h.full in .05f..0.2f)
+        assertNull(h.push())
+        // A small step back is no farewell
+        h.circleMove(222f, 550f, 1040)
+        assertTrue(h.full > 0)
+        h.circleMove(200f, 550f, 1050)
+        assertNull(h.push())
+        h.circleMove(180f, 550f, 1060)
+        assertEquals(Deed.Push(PushPad(place = 50)), h.push())
+        // Only once, until the cursor has been away
+        h.circleMove(100f, 550f, 1070)
+        assertNull(h.push())
+        h.circleMove(130f, 550f, 1080)
+        h.circleMove(60f, 550f, 1090)
+        assertEquals(Deed.Push(PushPad(place = 50)), h.push())
+    }
+
+    @Test
+    fun aPadLeavesARestOfTheEdgeAlone() {
+        // The cursor is at 350 of 900, and the pad from 595 to 755
+        val h = steering(CursorStyle(pads = listOf(PushPad(place = 75))))
+        h.circleMove(100f, 520f, 1030)
+        assertEquals(0f, h.cursor.x)
+        assertNull(h.pad)
+        assertNull(h.push())
+        // Leaving it empties it
+        h.circleMove(100f, 620f, 1040)
+        h.circleMove(90f, 620f, 1050)
+        assertTrue(h.full > 0)
+        h.circleMove(100f, 620f, 1060)
+        assertEquals(0f, h.full)
+    }
+
+    @Test
+    fun aPadAtTheTopTakesThePlaceOfTheNotifications() {
+        val top = PushPad(PadEdge.TOP, 60, 100, PadAct.HOME)
+        val h = steering(CursorStyle(pads = listOf(top)))
+        h.circleMove(320f, 340f, 1030)
+        assertEquals(Deed.Push(top), h.push())
+        val other = steering(CursorStyle(pads = listOf(top.copy(place = 10))))
+        other.circleMove(320f, 340f, 1030)
+        assertEquals(Deed.Top, other.push())
+    }
+
+    @Test
+    fun aPadNextToTheThumbNeedsLessOfAPush() {
+        val h = steering(CursorStyle(shove = 240, pads = listOf(PushPad(PadEdge.RIGHT, 40, 320))))
+        h.circleMove(378f, 520f, 1030)
+        assertTrue(h.full > 0)
+        h.circleMove(399f, 520f, 1040)
+        assertTrue(h.push() is Deed.Push)
+    }
+
+    @Test
+    fun padsFindTheirPlace() {
+        assertEquals(PadEdge.LEFT to 50, PushPad.near(3f, 100f, 100f, 200f))
+        assertEquals(PadEdge.BOTTOM to 40, PushPad.near(40f, 210f, 100f, 200f))
+        assertEquals(0f..160f, PushPad(place = 0).span(400f, 900f, 1f))
+        var all = emptyList<PushPad>()
+        repeat(PushPad.MOST) { all = all + PushPad.next(all, 411f, 923f) }
+        assertEquals(PushPad(), all[0])
+        assertEquals(PushPad.MOST, all.map { it.act }.toSet().size)
+        all.forEachIndexed { i, a -> all.drop(i + 1).forEach { assertFalse(PushPad.meet(a, it, 411f, 923f)) } }
+    }
+
+    @Test
+    fun eachPadDoesWhatWasChosen() {
+        fun done(act: PadAct, app: String? = null): CursorService {
+            val s = service(CursorStyle(on = true, pads = listOf(PushPad(place = 40, length = 320, act = act, app = app)))).get()
+            call(s)
+            val pad = one<PadView>(s)!!
+            pad.send(MotionEvent.ACTION_DOWN, 340f, 480f)
+            pad.send(MotionEvent.ACTION_MOVE, 320f, 480f)
+            pad.send(MotionEvent.ACTION_MOVE, 160f, 480f)
+            later(10)
+            return s
+        }
+        mapOf(
+            PadAct.HOME to AccessibilityService.GLOBAL_ACTION_HOME, PadAct.LOCK to AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN, PadAct.QUICK to AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS,
+            PadAct.RECENT to AccessibilityService.GLOBAL_ACTION_RECENTS, PadAct.POWER to AccessibilityService.GLOBAL_ACTION_POWER_DIALOG,
+        ).forEach { (act, code) -> done(act).let { assertEquals(listOf(code), shadowOf(it).globalActionsPerformed); it.onUnbind(null) } }
+        // None of the others may fail, whatever the phone has
+        PadAct.entries.forEach { done(it).onUnbind(null) }
+        done(PadAct.APP, ctx.packageName).onUnbind(null)
+        done(PadAct.APP, "not.there").onUnbind(null)
     }
 
     @Test
@@ -430,13 +510,12 @@ class CursorTest {
 
     @Test
     fun aScreenshotShowsNothingOfTheCursor() {
-        val s = service(CursorStyle(on = true, shot = true, float = true)).get()
+        val s = service(CursorStyle(on = true, float = true, pads = listOf(PushPad(place = 40, length = 320)))).get()
         call(s)
         val pad = one<PadView>(s)!!
         pad.send(MotionEvent.ACTION_DOWN, 340f, 480f)
-        pad.send(MotionEvent.ACTION_MOVE, 340f, 500f)
-        pad.send(MotionEvent.ACTION_MOVE, 340f, 800f)
-        later(450)
+        pad.send(MotionEvent.ACTION_MOVE, 320f, 480f)
+        pad.send(MotionEvent.ACTION_MOVE, 160f, 480f)
         assertNull(one<CursorView>(s))
         assertTrue(windows(s).none { it.visibility == View.VISIBLE })
         assertEquals(0, shadowOf(s).globalActionsPerformed.size)
@@ -562,7 +641,7 @@ class CursorTest {
 
     @Test
     fun aBackupKeepsTheOptionsAndNotTheSwitch() {
-        val mine = CursorStyle(true, CursorEdge.BOTH, 40, 35, CursorSlide.SWIPE, false, 90, 30, 140, true, 100, 200, CursorShape.RING, 150, CursorPen.PHONE, CircleLook.DOTS, 40, 0xFF336699.toInt(), false, false, false, false, false, true)
+        val mine = CursorStyle(true, CursorEdge.BOTH, 40, 35, CursorSlide.SWIPE, false, 90, 30, 140, true, 100, 200, CursorShape.RING, 150, CursorPen.PHONE, CircleLook.DOTS, 40, 0xFF336699.toInt(), false, false, false, false, false, listOf(PushPad(PadEdge.TOP, 20, 90, PadAct.APP, "a.b"), PushPad(PadEdge.RIGHT, act = PadAct.LIGHT)), 200)
         CursorStyle.save(ctx, mine)
         val file = Backup.make(ctx).toJson()
         CursorStyle.save(ctx, CursorStyle())
@@ -575,6 +654,7 @@ class CursorTest {
     fun pictures() {
         fun screen(name: String, s: CursorStyle, allowed: Boolean) = captureRoboImage("build/pictures/cursor-$name.png") { AppTheme { Scene(calm = true) { CursorScreen(s, allowed, {}, {}, {}, {}) {} } } }
         screen("options", CursorStyle(on = true), true)
+        screen("pads", CursorStyle(on = true, pads = listOf(PushPad(), PushPad(PadEdge.RIGHT, 20, 120, PadAct.LIGHT), PushPad(PadEdge.BOTTOM, 50, 180, PadAct.HOME))), true)
         screen("looks", CursorStyle(on = true, shape = CursorShape.CLASSIC, size = 160, color = 0xFFFFD84A.toInt(), look = CircleLook.GLOW, circle = 150, circleColor = 0xFF8A4FC0.toInt()), true)
         screen("waiting", CursorStyle(on = true), false)
         captureRoboImage("build/pictures/cursor-stopped.png") { AppTheme { Scene(calm = true) { CursorScreen(CursorStyle(on = true), false, {}, {}, {}, {}, ran = true) {} } } }
@@ -592,5 +672,14 @@ class CursorTest {
         c.translate(-60 * dp, 250 * dp)
         FloatView(ctx, 0xFFB4C5FF.toInt()) {}.apply { layout(0, 0, (48 * dp).toInt(), (48 * dp).toInt()); draw(c) }
         java.io.File("build/pictures/cursor-overlay.png").apply { parentFile?.mkdirs() }.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // Pushed halfway into a pad
+        val b2 = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c2 = Canvas(b2).apply { drawColor(0xFF7A5F86.toInt()) }
+        val look = CursorStyle(pads = listOf(PushPad(place = 40), PushPad(PadEdge.BOTTOM, 50, 160, PadAct.HOME)))
+        val push = CursorHand(look, w.toFloat(), h.toFloat(), dp, 30 * dp)
+        push.handleDown(405 * dp, 480 * dp, 0); push.handleMove(330 * dp, 480 * dp, 300); push.handleUp(330 * dp, 480 * dp, 310)
+        push.circleDown(330 * dp, 480 * dp, 400); push.circleMove(315 * dp, 480 * dp, 410); push.circleMove(196 * dp, 490 * dp, 420)
+        CursorView(ctx, look).apply { set(push); layout(0, 0, w, h); draw(c2) }
+        java.io.File("build/pictures/cursor-push.png").outputStream().use { b2.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

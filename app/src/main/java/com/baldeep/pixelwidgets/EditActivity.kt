@@ -695,7 +695,7 @@ private fun TapRow(title: String, tap: String, own: List<String>, set: (String) 
 }
 
 @Composable
-private fun AppDialog(close: () -> Unit, pick: (String) -> Unit) {
+internal fun AppDialog(close: () -> Unit, pick: (String) -> Unit) {
     val ctx = LocalContext.current
     var find by remember { mutableStateOf("") }
     val apps by produceState(emptyList<Pair<String, String>>()) { value = withContext(Dispatchers.IO) { Tap.apps(ctx) } }

@@ -27,6 +27,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -191,11 +200,11 @@ fun CursorScreen(s: CursorStyle, allowed: Boolean, onBack: () -> Unit, onAllow: 
                     )
                 }
                 Choice("Push against the top", "Opens your notifications. Pull away and push again for Quick Settings", s.shade) { onChange(s.copy(shade = it)) }
-                Choice("Push against the bottom", "Takes a screenshot, once the cursor has stayed there for a moment", s.shot) { onChange(s.copy(shot = it)) }
                 Choice("Quick flick on the handle", "Goes back, as on the rest of the edge", s.flick) { onChange(s.copy(flick = it)) }
                 Choice("Goes away by itself", if (s.leaves) "After 4 seconds without a touch" else "It stays until you touch elsewhere", s.leaves) { onChange(s.copy(leaves = it)) }
                 Choice("Vibration", "When the cursor comes, when a hold starts, and at the edges", s.buzz) { onChange(s.copy(buzz = it)) }
             }
+            Pads(s, onChange)
             Block {
                 Text("The handle", style = MaterialTheme.typography.titleMedium)
                 Group("Edge") { Chips(CursorEdge.entries, { it.label }, { s.edge == it }) { onChange(s.copy(edge = it)) } }
@@ -261,8 +270,112 @@ private val HOW = listOf(
     "Swipe in" to "From the handle at the edge. The cursor and a circle appear.",
     "Slide the circle" to "Moves the cursor, farther than your thumb.",
     "Tap the circle" to "Taps where the cursor points.",
+    "Push into a pad" to "At the edge of the screen. It fills up, then does what you chose, like a screenshot.",
     "Touch elsewhere" to "The cursor goes away.",
 )
+
+/** The push pads: a small phone to move them on, and what each of them does. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Pads(s: CursorStyle, onChange: (CursorStyle) -> Unit) = Block {
+    val ctx = LocalContext.current
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    val screen = LocalConfiguration.current
+    val (w, h) = screen.screenWidthDp.toFloat() to screen.screenHeightDp.toFloat()
+    var open by remember { mutableIntStateOf(-1) }
+    var asking by remember { mutableStateOf(false) }
+    fun put(i: Int, p: PushPad) = onChange(s.copy(pads = s.pads.toMutableList().also { it[i] = p }))
+    Text("Push pads", style = MaterialTheme.typography.titleMedium)
+    Text("They show while the cursor does. Push the cursor into one and keep going until it is full.", style = MaterialTheme.typography.bodyMedium, color = soft)
+    if (s.pads.isNotEmpty()) {
+        Text("Drag a pad to any edge of this small phone.", style = MaterialTheme.typography.bodyMedium, color = soft)
+        PadMap(s, open, w, h, Modifier.align(Alignment.CenterHorizontally), { open = it }) { i, edge, place -> put(i, s.pads[i].copy(edge = edge, place = place)) }
+    }
+    s.pads.forEachIndexed { i, p ->
+        HorizontalDivider()
+        val name = if (p.act == PadAct.APP) p.app?.let { Tap.label(ctx, it) } ?: "Choose an app" else p.act.label
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = if (open == i) "Close" else "Open") { open = if (open == i) -1 else i }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("${i + 1}. $name", style = MaterialTheme.typography.titleSmall)
+                Text(p.where(), style = MaterialTheme.typography.bodyMedium, color = soft)
+            }
+            Text(if (open == i) "Close" else "Change", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+        }
+        if (open == i) {
+            Group("What it does") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PadAct.entries.forEach { a -> PickChip(p.act == a, { if (a == PadAct.APP) asking = true else put(i, p.copy(act = a, app = null)) }, { Text(if (a == PadAct.APP && p.app != null) "Open ${Tap.label(ctx, p.app)}" else a.label) }) }
+                }
+            }
+            Group("Edge") { Chips(PadEdge.entries, { it.label }, { p.edge == it }) { put(i, p.copy(edge = it)) } }
+            Slide("Position", p.place, PushPad.PLACES, { "$it%" }) { put(i, p.copy(place = it)) }
+            Slide("Length", p.length, PushPad.LENGTHS, { "${it * 100 / PushPad.LENGTHS.last}%" }) { put(i, p.copy(length = it)) }
+            val other = s.pads.indices.firstOrNull { it != i && PushPad.meet(p, s.pads[it], w, h) }
+            if (other != null) Text("This one overlaps pad ${other + 1}. Where they do, pad ${minOf(i, other) + 1} works.", style = MaterialTheme.typography.bodyMedium, color = soft)
+            if (p.edge == PadEdge.TOP && s.shade) Text("Here, the pad works in place of the push against the top.", style = MaterialTheme.typography.bodyMedium, color = soft)
+            TextButton(onClick = { open = -1; onChange(s.copy(pads = s.pads.filterIndexed { j, _ -> j != i })) }) { Text("Remove this pad") }
+            if (asking) AppDialog({ asking = false }) { put(i, p.copy(act = PadAct.APP, app = it)); asking = false }
+        }
+    }
+    if (s.pads.size < PushPad.MOST) FilledTonalButton(onClick = { open = s.pads.size; onChange(s.copy(pads = s.pads + PushPad.next(s.pads, w, h))) }) { Text(if (s.pads.isEmpty()) "Add a pad" else "Add another pad") }
+    if (s.pads.isNotEmpty()) Slide("How far to push", s.shove, CursorStyle.SHOVES, { if (it < 75) "A little" else if (it <= 130) "Medium" else "Far" }) { onChange(s.copy(shove = it)) }
+}
+
+/** A small phone with the pads and the handle. A tap chooses a pad, and a drag takes it along the edges. */
+@Composable
+private fun PadMap(s: CursorStyle, open: Int, w: Float, h: Float, modifier: Modifier, choose: (Int) -> Unit, move: (Int, PadEdge, Int) -> Unit) {
+    val high = 250
+    val wide = (high * w / h).coerceIn(90f, 260f)
+    val c = MaterialTheme.colorScheme
+    val pads by rememberUpdatedState(s.pads)
+    val pick by rememberUpdatedState(choose)
+    val go by rememberUpdatedState(move)
+    var held by remember { mutableIntStateOf(-1) }
+    // The pad under a finger, or the closest one
+    fun at(o: Offset, scale: Float): Int = pads.indices.minByOrNull { i ->
+        val p = pads[i]
+        val (x, y) = o.x / scale to o.y / scale
+        val span = p.span(w, h, 1f)
+        val along = if (p.edge.tall) y else x
+        kotlin.math.hypot(when (p.edge) { PadEdge.LEFT -> x; PadEdge.RIGHT -> w - x; PadEdge.TOP -> y; PadEdge.BOTTOM -> h - y }, along - along.coerceIn(span.start, span.endInclusive))
+    } ?: -1
+    Canvas(
+        modifier.width(wide.dp).height(high.dp).semantics { contentDescription = "Where the pads are" }
+            .pointerInput(w, h) { detectTapGestures { pick(at(it, size.height / h)) } }
+            .pointerInput(w, h) {
+                detectDragGestures({ held = at(it, size.height / h); pick(held) }, { held = -1 }, { held = -1 }) { e, _ ->
+                    e.consume()
+                    if (held in pads.indices) PushPad.near(e.position.x, e.position.y, size.width.toFloat(), size.height.toFloat()).let { (edge, place) -> if (pads[held].edge != edge || pads[held].place != place) go(held, edge, place) }
+                }
+            },
+    ) {
+        val u = size.height / h
+        drawRoundRect(c.onSurface.copy(alpha = .1f), cornerRadius = CornerRadius(18.dp.toPx()))
+        drawRoundRect(c.onSurface.copy(alpha = .35f), cornerRadius = CornerRadius(18.dp.toPx()), style = Stroke(1.5.dp.toPx()))
+        val tall = s.tall * u
+        val from = size.height * s.place / 100 - tall / 2
+        listOf(s.edge.left to 6.dp.toPx(), s.edge.right to size.width - 9.dp.toPx()).forEach { (on, x) -> if (on) drawRoundRect(c.onSurface.copy(alpha = .45f), Offset(x, from), Size(3.dp.toPx(), tall), CornerRadius(2.dp.toPx())) }
+        val pen = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 12.dp.toPx(); textAlign = android.graphics.Paint.Align.CENTER; isFakeBoldText = true }
+        s.pads.forEachIndexed { i, p ->
+            val span = p.span(w, h, 1f).let { it.start * u..it.endInclusive * u }
+            val long = span.endInclusive - span.start
+            val thick = (if (i == open) 9 else 6).dp.toPx()
+            val color = if (i == open) c.primary else c.primary.copy(alpha = .6f)
+            val (spot, area) = when (p.edge) {
+                PadEdge.LEFT -> Offset(0f, span.start) to Size(thick, long)
+                PadEdge.RIGHT -> Offset(size.width - thick, span.start) to Size(thick, long)
+                PadEdge.TOP -> Offset(span.start, 0f) to Size(long, thick)
+                PadEdge.BOTTOM -> Offset(span.start, size.height - thick) to Size(long, thick)
+            }
+            drawRoundRect(color, spot, area, CornerRadius(thick / 2))
+            val mid = (span.start + span.endInclusive) / 2
+            val inset = 22.dp.toPx()
+            val n = when (p.edge) { PadEdge.LEFT -> Offset(inset, mid); PadEdge.RIGHT -> Offset(size.width - inset, mid); PadEdge.TOP -> Offset(mid, inset); PadEdge.BOTTOM -> Offset(mid, size.height - inset) }
+            pen.color = android.graphics.Color.argb(255, (c.onSurface.red * 255).toInt(), (c.onSurface.green * 255).toInt(), (c.onSurface.blue * 255).toInt())
+            drawContext.canvas.nativeCanvas.drawText("${i + 1}", n.x, n.y + 4.dp.toPx(), pen)
+        }
+    }
+}
 
 /** Shows a choice at its real size, on dark and on light. */
 @Composable
@@ -316,7 +429,7 @@ private fun Choice(title: String, about: String, on: Boolean, set: (Boolean) -> 
 }
 
 @Composable
-private fun Block(content: @Composable () -> Unit) = Frosted {
+private fun Block(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) = Frosted {
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { content() }
 }
 

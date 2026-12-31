@@ -87,7 +87,8 @@ Swipe in from a handle at the edge of the screen, and a cursor appears that reac
 
 - Slide the circle under your thumb to move the cursor, and tap the circle to tap where it points
 - Hold for a long press, or hold and then slide to scroll or to move things
-- Push the cursor against the top for your notifications, and again for Quick Settings. Against the bottom, it can take a screenshot
+- Push the cursor against the top for your notifications, and again for Quick Settings
+- Push the cursor into a pad at the edge for a screenshot. Add up to eight pads, move them anywhere, and choose what each does, like Home, flashlight, next song or opening an app
 - Put the handle on the left, the right or both edges, at the height and size you like
 - Five cursor shapes and five circle styles, in any size and color
 - A switch for each feature, so that you keep only what you use

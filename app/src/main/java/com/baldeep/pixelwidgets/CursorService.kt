@@ -21,12 +21,19 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.hardware.camera2.CameraAccessException
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -289,7 +296,7 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                 performGlobalAction(if (opened > 0 && now - opened < OPEN) GLOBAL_ACTION_QUICK_SETTINGS else GLOBAL_ACTION_NOTIFICATIONS)
                 opened = now
             }
-            Deed.Screenshot -> shoot()
+            is Deed.Push -> act(deed.pad)
             is Deed.Tap -> { picture?.press(); touch(listOf(deed.at)) { play(stroke(listOf(deed.at), TAP)) } }
             is Deed.Through -> touch(listOf(deed.at)) { play(stroke(listOf(deed.at), TAP)) }
             is Deed.Hold -> { picture?.press(); touch(listOf(deed.at)) { play(stroke(listOf(deed.at), long())) } }
@@ -308,6 +315,58 @@ class CursorService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             }
         }
     }
+
+    private fun act(pad: PushPad) {
+        if (pad.act == PadAct.SCREENSHOT) return shoot()
+        buzz()
+        val sound = getSystemService(AudioManager::class.java)
+        fun key(code: Int) = listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach { sound.dispatchMediaKeyEvent(KeyEvent(it, code)) }
+        when (pad.act) {
+            PadAct.SCREENSHOT -> {}
+            PadAct.NOTIFICATIONS -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+            PadAct.QUICK -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+            PadAct.HOME -> performGlobalAction(GLOBAL_ACTION_HOME)
+            PadAct.BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
+            PadAct.RECENT -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+            PadAct.SPLIT -> performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
+            PadAct.ALL_APPS -> performGlobalAction(GLOBAL_ACTION_ACCESSIBILITY_ALL_APPS)
+            PadAct.LOCK -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+            PadAct.POWER -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
+            PadAct.LIGHT -> light()
+            PadAct.PLAY -> key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            PadAct.NEXT -> key(KeyEvent.KEYCODE_MEDIA_NEXT)
+            PadAct.VOLUME -> sound.adjustSuggestedStreamVolume(AudioManager.ADJUST_SAME, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)
+            PadAct.APP -> {
+                val open = pad.app?.let(packageManager::getLaunchIntentForPackage)
+                if (open != null) startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) else say("This pad has no app to open. Choose one in Pixel Widgets.")
+            }
+        }
+    }
+
+    /** Turns the flashlight on or off. Android tells how it stands right after it is asked. */
+    private fun light() {
+        val cameras = getSystemService(CameraManager::class.java)
+        try {
+            val lamp = cameras.cameraIdList.firstOrNull { cameras.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true } ?: return say("This phone has no flashlight")
+            cameras.registerTorchCallback(object : CameraManager.TorchCallback() {
+                override fun onTorchModeChanged(id: String, on: Boolean) {
+                    if (id != lamp) return
+                    cameras.unregisterTorchCallback(this)
+                    try { cameras.setTorchMode(id, !on) } catch (e: CameraAccessException) { say("The flashlight is in use") }
+                }
+
+                override fun onTorchModeUnavailable(id: String) {
+                    if (id != lamp) return
+                    cameras.unregisterTorchCallback(this)
+                    say("The camera is using the flashlight")
+                }
+            }, clock)
+        } catch (e: CameraAccessException) {
+            say("The flashlight is in use")
+        }
+    }
+
+    private fun say(what: String) = Toast.makeText(this, what, Toast.LENGTH_LONG).show()
 
     /** Takes a picture of the screen with nothing of the cursor on it. */
     private fun shoot() {
@@ -486,6 +545,9 @@ class CursorView(ctx: Context, private val style: CursorStyle) : View(ctx) {
     private var circle = Spot(0f, 0f)
     private var held = false
     private var trail = emptyList<Spot>()
+    private var pad: PushPad? = null
+    private var full = 0f
+    private val word = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = 15 * dp; typeface = Typeface.create(Typeface.DEFAULT, 500, false) }
     private var pressed = false
     private var picks = false
     /** A drag that is under way, and when it began. */
@@ -524,6 +586,8 @@ class CursorView(ctx: Context, private val style: CursorStyle) : View(ctx) {
         held = hand.held
         picks = hand.picks
         trail = hand.path.toList()
+        pad = hand.pad
+        full = hand.full
         invalidate()
     }
 
@@ -552,6 +616,58 @@ class CursorView(ctx: Context, private val style: CursorStyle) : View(ctx) {
             line.zipWithNext { a, b -> c.drawLine(a.x, a.y, b.x, b.y, paint) }
         }
         val at = moving ?: cursor
+        // Those it is pushed into, or is close to, say what they do
+        style.pads.forEach { p -> strip(c, p, if (p == pad) full else 0f) }
+        (pad ?: style.pads.firstOrNull { p -> gap(p, at) < 70 * dp && !held })?.let { tell(c, it, at, if (it == pad) full else 0f) }
         pen.cursor(c, at.x, at.y, style.shape, color, style.size / 100f * if (pressed) .7f else 1f)
     }
+
+    /** How far the cursor is from a pad. */
+    private fun gap(p: PushPad, s: Spot): Float {
+        val span = p.span(width.toFloat(), height.toFloat(), dp)
+        val along = if (p.edge.tall) s.y else s.x
+        val across = when (p.edge) { PadEdge.LEFT -> s.x; PadEdge.RIGHT -> width - s.x; PadEdge.TOP -> s.y; PadEdge.BOTTOM -> height - s.y }
+        return hypot(across, along - along.coerceIn(span.start, span.endInclusive))
+    }
+
+    /** A pad gets thicker as it fills. */
+    private fun strip(c: Canvas, p: PushPad, full: Float) {
+        val span = p.span(width.toFloat(), height.toFloat(), dp)
+        val thick = (5 + 15 * full) * dp
+        val gap = 2 * dp
+        val r = when (p.edge) {
+            PadEdge.LEFT -> RectF(gap, span.start, gap + thick, span.endInclusive)
+            PadEdge.RIGHT -> RectF(width - gap - thick, span.start, width - gap, span.endInclusive)
+            PadEdge.TOP -> RectF(span.start, gap, span.endInclusive, gap + thick)
+            PadEdge.BOTTOM -> RectF(span.start, height - gap - thick, span.endInclusive, height - gap)
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = 0x66000000
+        c.drawRoundRect(r.left - dp, r.top - dp, r.right + dp, r.bottom + dp, thick / 2 + dp, thick / 2 + dp, paint)
+        paint.color = if (full > 0) warm else round
+        paint.alpha = if (full > 0) 255 else 190
+        c.drawRoundRect(r, thick / 2, thick / 2, paint)
+        paint.alpha = 255
+    }
+
+    /** What the pad does, beside the cursor, over a line that grows with the push. */
+    private fun tell(c: Canvas, p: PushPad, at: Spot, full: Float) {
+        val what = names.getOrPut(p) { if (p.act == PadAct.APP) p.app?.let { Tap.label(context, it) } ?: p.act.label else p.act.label }
+        val long = word.measureText(what) + 28 * dp
+        val high = 38 * dp
+        val side = 28 * dp
+        val x = when (p.edge) { PadEdge.LEFT -> side; PadEdge.RIGHT -> width - side - long; else -> at.x - long / 2 }.coerceIn(8 * dp, maxOf(8 * dp, width - long - 8 * dp))
+        val y = if (p.edge == PadEdge.TOP) at.y.coerceAtLeast(30 * dp) + 44 * dp else at.y - 24 * dp - high
+        val top = y.coerceIn(30 * dp, height - high - 30 * dp)
+        paint.style = Paint.Style.FILL
+        paint.color = 0xE6111318.toInt()
+        c.drawRoundRect(x, top, x + long, top + high, high / 2, high / 2, paint)
+        c.drawText(what, x + 14 * dp, top + 23 * dp, word)
+        paint.color = 0x55FFFFFF
+        val line = long - 28 * dp
+        c.drawRoundRect(x + 14 * dp, top + 29 * dp, x + 14 * dp + line, top + 32 * dp, 2 * dp, 2 * dp, paint)
+        paint.color = warm
+        if (full > 0) c.drawRoundRect(x + 14 * dp, top + 29 * dp, x + 14 * dp + line * full, top + 32 * dp, 2 * dp, 2 * dp, paint)
+    }
+    private val names = mutableMapOf<PushPad, String>()
 }
